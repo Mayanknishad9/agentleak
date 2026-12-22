@@ -1,113 +1,225 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-radius="sharp">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="page-type" content="software">
 <title>agentleak</title>
 <style>
+/* Palette stone-blueprint, type IBM Plex (used when installed; system fonts otherwise: the CSP allows no font downloads). */
 :root {
-  --bg: #f7f7f5; --panel: #fff; --text: #1b1b1a; --muted: #6b6b66; --line: #e4e4df;
-  --accent: #2f5bd3; --crit: #b42318; --high: #c4570a; --med: #9a7b00; --low: #5b6470; --ok: #1f7a3d;
-  --radius: 10px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg: #dfdedb; --surface: #eceae6; --raised: #f6f5f2; --ink: #26251e; --muted: #5a5850; --line: #c9c7c1;
+  --accent: #2456d6; --accent-ink: #fff;
+  --crit: #b3261e; --crit-ink: #fff; --high: #b8560b; --med: #8a6d00; --low: #5d6470; --ok: #1d6b3a;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(.2, .7, .2, 1);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #121211; --panel: #1b1b1a; --text: #ecece8; --muted: #9b9b94; --line: #2c2c2a;
-    --accent: #7c9cf5; --crit: #f97066; --high: #f79a3e; --med: #e3c140; --low: #98a2b3; --ok: #4ac26b; }
+  :root {
+    --bg: #1c1b17; --surface: #26251e; --raised: #313029; --ink: #e6e5e1; --muted: #a3a29c; --line: #3d3c35;
+    --accent: #7aa0ff; --accent-ink: #10131c;
+    --crit: #ff8a80; --crit-ink: #1c1b17; --high: #ffb067; --med: #e6c55a; --low: #a4abb6; --ok: #6fd391;
+  }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.45; }
-main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
-h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-h1 span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 8px; }
-button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-  padding: 7px 14px; border-radius: 8px; cursor: pointer; }
-button:hover { border-color: var(--muted); }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.danger { color: var(--crit); }
-button:disabled { opacity: .5; cursor: default; }
-.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
-.card b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
-.card small { color: var(--muted); }
-.card.bad b { color: var(--crit); } .card.good b { color: var(--ok); }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
-.filters input, .filters select { font: inherit; padding: 7px 10px; border: 1px solid var(--line);
-  border-radius: 8px; background: var(--panel); color: var(--text); }
-.filters input { flex: 1; min-width: 200px; }
-.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
-.list { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.row { border-top: 1px solid var(--line); }
-.row:first-child { border-top: 0; }
-.row > summary { display: grid; grid-template-columns: 86px 1fr 170px 90px 150px; gap: 12px; align-items: center;
-  padding: 12px 16px; cursor: pointer; list-style: none; }
-.row > summary::-webkit-details-marker { display: none; }
-.row > summary:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
-.sev { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.sev.critical { color: var(--crit); } .sev.high { color: var(--high); } .sev.medium { color: var(--med); } .sev.low { color: var(--low); }
-code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+html { background: var(--bg); color: var(--ink); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; }
+.wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+code, .mono { font-family: var(--mono); font-size: 13px; }
 .muted { color: var(--muted); }
 .num { font-variant-numeric: tabular-nums; }
-.detail { padding: 4px 16px 16px 114px; }
-.detail ul { margin: 6px 0 12px; padding-left: 18px; }
-.detail li { word-break: break-all; }
-.detail .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.empty { padding: 48px 16px; text-align: center; }
-.empty b { display: block; font-size: 18px; color: var(--ok); margin-bottom: 4px; }
-.notice { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; border: 1px solid var(--line); background: var(--panel); }
-.notice.err { border-color: var(--crit); color: var(--crit); }
-footer { margin-top: 18px; color: var(--muted); font-size: 13px; }
-@media (max-width: 760px) {
-  .cards { grid-template-columns: repeat(2, 1fr); }
-  .row > summary { grid-template-columns: 70px 1fr; }
-  .row > summary .hide-sm { display: none; }
-  .detail { padding-left: 16px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Buttons: one shape, one filled action per view. */
+.btn { font: 500 14px/1 var(--sans); height: 38px; padding: 0 16px; border-radius: var(--r-sm); cursor: pointer;
+  border: 1px solid var(--line); background: var(--raised); color: var(--ink);
+  transition: transform .15s var(--ease), background-color .15s, border-color .15s, box-shadow .15s; }
+.btn:hover { transform: translateY(-1px); border-color: var(--muted); box-shadow: 0 2px 0 var(--line); }
+.btn:active { transform: translateY(0) scale(.98); box-shadow: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+.btn.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 45%, var(--line)); }
+.btn.danger-fill { background: var(--crit); border-color: var(--crit); color: var(--crit-ink); }
+.btn:disabled { opacity: .55; cursor: default; transform: none; box-shadow: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Top bar */
+.bar { border-bottom: 1px solid var(--line); background: var(--surface); }
+.bar .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+.logo { margin-right: auto; display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; font-size: 16px; }
+.logo svg { width: 22px; height: 22px; }
+
+/* Summary */
+.summary { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 48px; padding: 48px 0 36px; align-items: end; }
+.summary h1 { font-size: clamp(34px, 4.2vw, 52px); line-height: 1.04; font-weight: 500; letter-spacing: -.035em; margin: 0 0 14px; }
+.summary h1 .count { color: var(--crit); }
+.summary h1.clean .count { color: var(--ok); }
+.summary p { margin: 0; max-width: 52ch; color: var(--muted); font-size: 16px; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); }
+.facts div { padding: 16px 18px; border-left: 1px solid var(--line); }
+.facts div:first-child { border-left: 0; }
+.facts b { display: block; font-size: 24px; font-weight: 500; letter-spacing: -.02em; }
+.facts small { color: var(--muted); font-size: 13px; }
+
+/* Severity bar doubles as the filter */
+.sevbar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--line); margin-bottom: 12px; }
+.sevbar span { transition: flex-grow .4s var(--ease); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+.chip { font: 500 13px/1 var(--sans); height: 32px; padding: 0 12px; border-radius: 99px; cursor: pointer;
+  border: 1px solid var(--line); background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: 8px;
+  transition: background-color .15s, border-color .15s, transform .15s var(--ease); }
+.chip:hover { border-color: var(--muted); transform: translateY(-1px); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tools .search { margin-left: auto; display: flex; gap: 8px; }
+.tools input, .tools select { font: 14px var(--sans); height: 32px; padding: 0 10px; border: 1px solid var(--line);
+  border-radius: var(--r-sm); background: var(--raised); color: var(--ink); }
+.tools input { width: 260px; }
+
+/* Findings table */
+.table { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); overflow: hidden; margin-bottom: 28px; }
+.head, .row > summary { display: grid; grid-template-columns: 112px minmax(0, 1.6fr) minmax(0, 1fr) 72px 110px 20px; gap: 16px; align-items: center; padding: 0 20px; }
+[hidden] { display: none !important; }
+.head { height: 40px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--surface); }
+.row + .row { border-top: 1px solid var(--line); }
+.row > summary { min-height: 64px; cursor: pointer; list-style: none; transition: background-color .15s; }
+.row > summary::-webkit-details-marker { display: none; }
+.row > summary:hover { background: var(--surface); }
+.row > summary .chev { width: 16px; height: 16px; color: var(--muted); transition: transform .2s var(--ease); }
+.row[open] > summary .chev { transform: rotate(90deg); }
+.row[open] > summary { background: var(--surface); }
+.sev { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; text-transform: capitalize; }
+.sev i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.critical { color: var(--crit); } .high { color: var(--high); } .medium { color: var(--med); } .low { color: var(--low); }
+.secret strong { display: block; font-weight: 500; }
+.secret code { color: var(--muted); }
+.detail { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 32px; padding: 20px 20px 24px 148px; background: var(--surface); }
+.detail h3 { font-size: 12px; font-weight: 500; color: var(--muted); margin: 0 0 8px; }
+.files { list-style: none; margin: 0 0 14px; padding: 0; }
+.files li { padding: 6px 0; border-top: 1px dashed var(--line); word-break: break-all; }
+.files li:first-child { border-top: 0; }
+.steps { margin: 0 0 16px; padding-left: 20px; }
+.steps li { margin-bottom: 6px; }
+.confirm { border: 1px solid color-mix(in srgb, var(--crit) 40%, var(--line)); border-radius: var(--r-md); padding: 14px; background: var(--raised); }
+.confirm p { margin: 0 0 12px; }
+.confirm .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.empty { padding: 64px 24px; text-align: center; }
+.empty svg { width: 40px; height: 40px; color: var(--ok); margin-bottom: 10px; }
+.empty b { display: block; font-size: 18px; font-weight: 500; margin-bottom: 4px; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(640px, 100% - 32px);
+  padding: 12px 16px; border-radius: var(--r-md); background: var(--ink); color: var(--bg); font-size: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.toast.err { background: var(--crit); color: var(--crit-ink); }
+.toast:empty { display: none; }
+footer { border-top: 1px solid var(--line); padding: 18px 0 32px; font-size: 13px; color: var(--muted); }
+.skeleton { height: 64px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--line) 50%, transparent), transparent) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite; }
+.skeleton + .skeleton { border-top: 1px solid var(--line); }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+@media (max-width: 900px) {
+  .summary { grid-template-columns: 1fr; gap: 24px; padding-top: 32px; }
+  .head { display: none; }
+  .row > summary { grid-template-columns: 1fr auto; padding: 12px 16px; gap: 4px 12px; }
+  .row > summary .where, .row > summary .seen, .row > summary .last { display: none; }
+  .row > summary .sev { grid-column: 1; }
+  .row > summary .chev { grid-row: 1 / span 2; grid-column: 2; }
+  .detail { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
+  .tools .search { margin-left: 0; width: 100%; }
+  .tools input { flex: 1; width: auto; }
+}
+@media (max-width: 480px) {
+  .wrap { width: calc(100% - 32px); }
+  .facts b { font-size: 20px; }
+  .bar .status { display: none; }
+  .confirm .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>agentleak <span id="status">loading…</span></h1>
-    <button id="rescan" class="primary">Rescan</button>
-  </header>
-  <div id="notice" role="status" aria-live="polite"></div>
-  <section class="cards" aria-label="Summary">
-    <div class="card" id="c-found"><b>–</b><small>secrets found</small></div>
-    <div class="card"><b id="c-files">–</b><small>files scanned</small></div>
-    <div class="card"><b id="c-size">–</b><small>of agent history</small></div>
-    <div class="card"><b id="c-agents">–</b><small>agents with history</small></div>
-  </section>
-  <div class="filters">
-    <input id="q" type="search" placeholder="Filter by type, agent or file" aria-label="Filter findings">
-    <div role="group" aria-label="Severity" id="sevs"></div>
-    <select id="agent" aria-label="Agent"><option value="">All agents</option></select>
+<header class="bar">
+  <div class="wrap">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 4 5.6v6.1c0 4.7 3.3 8.7 8 9.8 4.7-1.1 8-5.1 8-9.8V5.6L12 2.5Z" fill="var(--accent)"/><path d="M9 12.2h6M12 9.2v6" stroke="var(--accent-ink)" stroke-width="2" stroke-linecap="round" transform="rotate(45 12 12)"/></svg>
+      agentleak
+    </div>
+    <span class="status muted mono" id="status">Scanning…</span>
+    <button class="btn primary" id="rescan">Scan again</button>
   </div>
-  <section class="list" id="list" aria-label="Findings"></section>
-  <footer id="foot"></footer>
+</header>
+
+<main class="wrap">
+  <section class="summary" aria-labelledby="headline">
+    <div>
+      <h1 id="headline">Reading your agent logs…</h1>
+      <p id="lede">Looking through the history folders of every coding agent on this machine.</p>
+    </div>
+    <div class="facts" aria-label="Scan totals">
+      <div><b class="num" id="f-files">–</b><small>files read</small></div>
+      <div><b class="num" id="f-size">–</b><small>of history</small></div>
+      <div><b class="num" id="f-agents">–</b><small>agents</small></div>
+    </div>
+  </section>
+
+  <section aria-label="Findings">
+    <div class="sevbar" id="sevbar" aria-hidden="true"></div>
+    <div class="tools">
+      <div role="group" aria-label="Filter by severity" id="sevs"></div>
+      <div class="search">
+        <label class="sr" for="q">Filter findings</label>
+        <input id="q" type="search" placeholder="Filter by key type, agent or file">
+        <label class="sr" for="agent">Agent</label>
+        <select id="agent"><option value="">All agents</option></select>
+      </div>
+    </div>
+    <div class="table" id="table">
+      <div class="head" aria-hidden="true"><span>Severity</span><span>Secret</span><span>Agents</span><span>Copies</span><span>Last seen</span><span></span></div>
+      <div id="rows"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+  </section>
 </main>
+
+<footer>
+  <div class="wrap" id="foot">Values are masked. The dashboard runs on this machine and sends nothing anywhere.</div>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script>
 const token = location.hash.slice(1);
 const $ = id => document.getElementById(id);
 const SEVS = ["critical", "high", "medium", "low"];
-let data = null, sevFilter = new Set();
+const COLOR = { critical: "var(--crit)", high: "var(--high)", medium: "var(--med)", low: "var(--low)" };
+let data = null, sevFilter = new Set(), toastTimer;
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
   }
-  for (const k of kids) e.append(k);
+  e.append(...kids);
   return e;
 }
+const svg = html => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
+const CHEV = '<svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHECK = '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="20" cy="20" r="18" stroke="currentColor" stroke-width="2"/><path d="m13 20.5 5 5 9-11" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 function size(n) {
   for (const [u, s] of [["GB", 1 << 30], ["MB", 1 << 20], ["KB", 1 << 10]]) if (n >= s) return (n / s).toFixed(n >= 10 * s ? 0 : 1) + " " + u;
   return n + " B";
 }
-function notice(msg, err) {
-  const n = $("notice"); n.replaceChildren();
-  if (msg) n.append(el("div", { class: "notice" + (err ? " err" : "") }, msg));
+function plural(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
+function toast(msg, err) {
+  const t = $("toast"); t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
+  clearTimeout(toastTimer); if (!err) toastTimer = setTimeout(() => (t.textContent = ""), 6000);
 }
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "X-Agentleak-Token": token, ...(opts.headers || {}) } });
@@ -115,73 +227,112 @@ async function api(path, opts = {}) {
   return r.json();
 }
 async function load(refresh) {
-  $("rescan").disabled = true; $("status").textContent = "scanning…";
-  try { show(await api("/api/scan" + (refresh ? "?refresh=1" : ""))); notice(""); }
-  catch (e) { notice(e.message, true); $("status").textContent = "error"; }
+  $("rescan").disabled = true; $("status").textContent = "Scanning…";
+  try { show(await api("/api/scan" + (refresh ? "?refresh=1" : ""))); }
+  catch (e) { toast(e.message, true); $("status").textContent = "Scan failed"; }
   $("rescan").disabled = false;
 }
+
 function show(d) {
   data = d;
-  const found = d.leaks.length;
-  const c = $("c-found"); c.className = "card " + (found ? "bad" : "good"); c.querySelector("b").textContent = found;
-  $("c-files").textContent = d.scanned.toLocaleString();
-  $("c-size").textContent = size(d.bytes);
-  $("c-agents").textContent = d.agents === "no agent folders" ? 0 : d.agents.split(", ").length;
-  $("status").textContent = "scanned in " + (d.took_ms / 1000).toFixed(1) + "s at " + new Date(d.finished).toLocaleTimeString();
-  $("foot").textContent = d.agents + " · " + d.rules + " detection rules · secrets are masked and never leave this machine";
-  const agents = [...new Set(d.leaks.flatMap(l => l.agents))].sort();
-  const sel = $("agent"), cur = sel.value;
-  sel.replaceChildren(el("option", { value: "" }, "All agents"), ...agents.map(a => el("option", { value: a }, a)));
-  sel.value = agents.includes(cur) ? cur : "";
+  const n = d.leaks.length;
+  const agents = d.agents === "no agent folders" ? [] : d.agents.split(", ").map(a => a.replace(/ \(\d+\)$/, ""));
+  const h = $("headline");
+  h.className = n ? "" : "clean";
+  h.replaceChildren(el("span", { class: "count num" }, n ? String(n) : "No"), n === 1 ? " secret in your agent logs" : " secrets in your agent logs");
+  $("lede").textContent = n
+    ? `Found in ${plural(new Set(d.leaks.flatMap(l => l.files)).size, "file")} written by ${agents.join(", ") || "your agents"}. Rotate each key with its provider first, then redact it here.`
+    : agents.length ? `${agents.join(", ")} wrote ${plural(d.scanned, "file")}, and none of them hold a key agentleak knows.` : "No agent history folders on this machine yet.";
+  $("f-files").textContent = d.scanned.toLocaleString();
+  $("f-size").textContent = size(d.bytes);
+  $("f-agents").textContent = agents.length;
+  $("status").textContent = `Scanned ${new Date(d.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${d.took_ms < 100 ? "under 0.1" : (d.took_ms / 1000).toFixed(1)} s`;
+  $("foot").textContent = `${d.rules} detection rules. Values are masked. The dashboard runs on this machine and sends nothing anywhere.`;
+
   const counts = Object.fromEntries(SEVS.map(s => [s, d.leaks.filter(l => l.severity === s).length]));
-  $("sevs").replaceChildren(...SEVS.filter(s => counts[s]).map(s =>
-    el("button", { class: "chip", "aria-pressed": sevFilter.has(s), onclick: () => { sevFilter.has(s) ? sevFilter.delete(s) : sevFilter.add(s); show(data); } }, `${s} ${counts[s]}`)));
+  $("sevbar").hidden = !n;
+  $("sevbar").replaceChildren(...SEVS.filter(s => counts[s]).map(s => el("span", { style: `flex-grow:${counts[s]};background:${COLOR[s]}` })));
+  $("sevs").replaceChildren(...SEVS.filter(s => counts[s]).map(s => el("button", {
+    class: "chip", "aria-pressed": sevFilter.has(s),
+    onclick: () => { sevFilter.has(s) ? sevFilter.delete(s) : sevFilter.add(s); show(data); },
+  }, el("i", { style: `background:${COLOR[s]}` }), `${s[0].toUpperCase() + s.slice(1)} ${counts[s]}`)));
+
+  const found = [...new Set(d.leaks.flatMap(l => l.agents))].sort();
+  const sel = $("agent"), cur = sel.value;
+  sel.replaceChildren(el("option", { value: "" }, "All agents"), ...found.map(a => el("option", { value: a }, a)));
+  sel.value = found.includes(cur) ? cur : "";
   render();
 }
+
 function render() {
-  const q = $("q").value.toLowerCase(), agent = $("agent").value, list = $("list");
-  const rows = data.leaks.filter(l =>
-    (!sevFilter.size || sevFilter.has(l.severity)) && (!agent || l.agents.includes(agent)) &&
-    (!q || [l.name, l.rule, ...l.agents, ...l.files].join(" ").toLowerCase().includes(q)));
+  const q = $("q").value.toLowerCase(), agent = $("agent").value, rows = $("rows");
   if (!data.leaks.length) {
-    list.replaceChildren(el("div", { class: "empty" }, el("b", {}, "No secrets found"), el("span", { class: "muted" }, "Your agent session logs look clean.")));
+    $("table").querySelector(".head").hidden = true;
+    rows.replaceChildren(el("div", { class: "empty" }, svg(CHECK), el("b", {}, "Nothing to rotate"), el("span", { class: "muted" }, "Scan again after your next long agent session.")));
     return;
   }
-  if (!rows.length) { list.replaceChildren(el("div", { class: "empty muted" }, "No findings match the filter.")); return; }
-  list.replaceChildren(...rows.map(row));
+  $("table").querySelector(".head").hidden = false;
+  const list = data.leaks.filter(l =>
+    (!sevFilter.size || sevFilter.has(l.severity)) && (!agent || l.agents.includes(agent)) &&
+    (!q || [l.name, l.rule, ...l.agents, ...l.files].join(" ").toLowerCase().includes(q)));
+  rows.replaceChildren(...(list.length ? list.map(row) : [el("div", { class: "empty muted" }, "No finding matches this filter.")]));
 }
+
 function row(l) {
-  const last = new Date(l.last_seen).toLocaleDateString();
-  const btn = el("button", { class: "danger", onclick: () => redact(l, btn) }, `Redact in ${l.files.length} file(s)`);
+  const files = l.files.length;
+  const panel = el("div", { class: "actions" });
+  const redactBtn = el("button", { class: "btn danger", onclick: () => askRedact(l, panel) }, `Redact from ${plural(files, "file")}`);
+  panel.append(redactBtn);
   return el("details", { class: "row" },
     el("summary", {},
-      el("span", { class: "sev " + l.severity }, l.severity),
-      el("span", {}, el("strong", {}, l.name), el("br"), el("code", { class: "muted" }, l.masked)),
-      el("span", { class: "muted hide-sm" }, l.agents.join(", ")),
-      el("span", { class: "num hide-sm" }, l.occurrences + "×"),
-      el("span", { class: "muted hide-sm" }, "last " + last)),
+      el("span", { class: "sev " + l.severity }, el("i"), l.severity),
+      el("span", { class: "secret" }, el("strong", {}, l.name), el("code", {}, l.masked)),
+      el("span", { class: "where muted" }, l.agents.join(", ")),
+      el("span", { class: "seen num" }, l.occurrences + "×"),
+      el("span", { class: "last muted num" }, new Date(l.last_seen).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })),
+      svg(CHEV)),
     el("div", { class: "detail" },
-      el("div", { class: "muted" }, `Fingerprint ${l.fingerprint} · rule ${l.rule}`),
-      el("ul", {}, ...l.files.map(f => el("li", {}, el("code", {}, f)))),
-      el("p", {}, el("strong", {}, "Rotate this key first. "), "Redacting the logs does not un-leak it: they may already be synced, backed up or shared."),
-      el("div", { class: "actions" }, btn,
-        el("span", { class: "muted" }, "Replaces every secret in these files with [REDACTED:<type>]. Cannot be undone."))));
+      el("div", {},
+        el("h3", {}, files === 1 ? "File" : `${files} files`),
+        el("ul", { class: "files" }, ...l.files.map(f => el("li", {}, el("code", {}, f)))),
+        el("p", { class: "muted mono" }, `Rule ${l.rule} · fingerprint ${l.fingerprint}`)),
+      el("div", {},
+        el("h3", {}, "What to do"),
+        el("ol", { class: "steps" },
+          el("li", {}, "Revoke the key with its provider and issue a new one. Redacting the log doesn't revoke it."),
+          el("li", {}, "Redact it here, so backups and synced copies of these logs stop carrying it.")),
+        panel)));
 }
-async function redact(l, btn) {
-  if (!confirm(`Redact all secrets in ${l.files.length} file(s)?\n\n${l.files.join("\n")}\n\nThis rewrites the files and cannot be undone.`)) return;
-  btn.disabled = true;
+
+function askRedact(l, panel) {
+  const files = l.files.length;
+  const go = el("button", { class: "btn danger-fill" }, `Redact from ${plural(files, "file")}`);
+  const cancel = el("button", { class: "btn" }, "Cancel");
+  const box = el("div", { class: "confirm", role: "alertdialog", "aria-label": "Confirm redaction" },
+    el("p", {}, `Every secret in ${files === 1 ? "this file" : "these files"} becomes [REDACTED:<type>]. The rest of each file stays. This can't be undone.`),
+    el("div", { class: "actions" }, go, cancel));
+  const original = [...panel.childNodes];
+  panel.replaceChildren(box);
+  cancel.onclick = () => panel.replaceChildren(...original);
+  go.onclick = () => redact(l, go, cancel);
+  cancel.focus();
+}
+
+async function redact(l, go, cancel) {
+  go.disabled = cancel.disabled = true; go.textContent = "Redacting…";
   try {
     const r = await api("/api/fix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprints: [l.fingerprint] }) });
-    let msg = `Redacted ${r.redacted} occurrence(s).`;
-    if (r.skipped.length) msg += ` Skipped ${r.skipped.length} file(s) written in the last 2 minutes: close the agent and try again.`;
+    let msg = `Redacted ${plural(r.redacted, "copy", "copies")}.`;
+    if (r.skipped.length) msg += ` Skipped ${plural(r.skipped.length, "file")} an agent wrote in the last 2 minutes. Close the agent and try again.`;
     if (r.failed.length) msg += ` Failed: ${r.failed.join("; ")}`;
-    show(r.scan); notice(msg, r.failed.length > 0);
-  } catch (e) { notice(e.message, true); btn.disabled = false; }
+    show(r.scan); toast(msg, r.failed.length > 0);
+  } catch (e) { toast(e.message, true); go.disabled = cancel.disabled = false; go.textContent = "Try again"; }
 }
+
 $("rescan").onclick = () => load(true);
 $("q").oninput = render;
 $("agent").onchange = render;
-if (!token) notice("Open the full URL that agentleak serve printed: it carries the access token.", true);
+if (!token) { $("headline").textContent = "Open the link agentleak printed"; $("lede").textContent = "The dashboard needs the access key at the end of that link. Run agentleak serve again to get a new one."; $("rows").replaceChildren(); }
 else load(false);
 </script>
 </body>
