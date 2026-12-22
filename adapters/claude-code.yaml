@@ -8,5 +8,7 @@ paths:
   - ~/.claude/file-history
   - ~/.claude/shell-snapshots
   - ~/.claude/todos
+  - ~/.claude/debug
+  - ~/.claude/plans
 skip:
   - .credentials.json

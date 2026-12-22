@@ -123,7 +123,7 @@ func scanFrom(path string, offset int64, fn func(Finding)) (int64, error) {
 		return offset, nil
 	}
 	for {
-		line, err := r.ReadBytes('\n')
+		line, err := readRecord(r)
 		for _, f := range FindLine(line) {
 			fn(f)
 		}

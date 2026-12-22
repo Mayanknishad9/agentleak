@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"sort"
+	"unicode"
 )
 
 // Rule detects one kind of secret. Keywords are cheap literal prefilters:
@@ -27,7 +29,7 @@ type Finding struct {
 }
 
 // placeholders are values people paste into docs and examples, not secrets.
-var placeholder = regexp.MustCompile(`(?i)example|xxxxxxxx|your[_-]|redacted|placeholder|dummy|<[a-z_]+>|\*\*\*\*|^(?:password|passw0rd|changeme|secret|admin|root|test|pass(?:word)?123)$`)
+var placeholder = regexp.MustCompile(`(?i)example|xxxxxxxx|your[_-]|redacted|placeholder|dummy|<[a-z_]+>|\*\*\*\*|^\{\w+\}$|(?-i:^\$\{?[A-Z_][A-Z0-9_]*\}?$)|^(?:postgres|mypassword|password|passw0rd|changeme|secret|admin|root|test|pass(?:word)?123)$`)
 
 // FindLine returns the secrets on one line, in order, without overlaps.
 func FindLine(line []byte) []Finding {
@@ -79,11 +81,7 @@ func dropOverlaps(fs []Finding) []Finding {
 }
 
 func sortFindings(fs []Finding) {
-	for i := 1; i < len(fs); i++ {
-		for j := i; j > 0 && less(fs[j], fs[j-1]); j-- {
-			fs[j], fs[j-1] = fs[j-1], fs[j]
-		}
-	}
+	sort.SliceStable(fs, func(i, j int) bool { return less(fs[i], fs[j]) })
 }
 
 func less(a, b Finding) bool {
@@ -112,8 +110,14 @@ func Redact(line []byte, fs []Finding) []byte {
 
 // Mask shows enough of a secret to recognise it, never enough to use it.
 func Mask(v string) string {
-	if len(v) < 20 {
-		return fmt.Sprintf("%s… (%d chars)", v[:2], len(v))
+	r := []rune(v)
+	for i, c := range r {
+		if !unicode.IsPrint(c) { // a log can hold terminal escapes
+			r[i] = '?'
+		}
 	}
-	return v[:6] + "…" + v[len(v)-4:]
+	if len(r) < 20 {
+		return fmt.Sprintf("%s… (%d chars)", string(r[:min(2, len(r))]), len(r))
+	}
+	return string(r[:6]) + "…" + string(r[len(r)-4:])
 }

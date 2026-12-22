@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -32,10 +33,13 @@ func ScanFile(path string, fn func(f Finding)) error {
 	defer fh.Close()
 	r := bufio.NewReaderSize(fh, 1<<20)
 	if head, _ := r.Peek(8192); isBinary(head) {
+		if isChatDB(path) && bytes.HasPrefix(head, sqliteMagic) {
+			return scanChatDB(path, fn)
+		}
 		return nil
 	}
 	for {
-		line, err := r.ReadBytes('\n')
+		line, err := readRecord(r)
 		for _, f := range FindLine(line) {
 			fn(f)
 		}
@@ -49,7 +53,7 @@ func ScanFile(path string, fn func(f Finding)) error {
 }
 
 // Scan checks every file and groups the findings by secret.
-func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
+func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 	byKey := map[string]*Leak{}
 	for _, file := range files {
 		info, err := os.Stat(file.Path)
@@ -72,7 +76,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 		})
 		if err == nil {
 			scanned++
-			bytes += file.Size
+			size += file.Size
 		}
 	}
 	for _, l := range byKey {
@@ -84,7 +88,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 		}
 		return leaks[i].LastSeen.After(leaks[j].LastSeen)
 	})
-	return leaks, scanned, bytes
+	return leaks, scanned, size
 }
 
 func addOnce(xs []string, x string) []string {
@@ -102,4 +106,20 @@ func shortPath(home, p string) string {
 		return filepath.ToSlash(filepath.Join("~", rel))
 	}
 	return p
+}
+
+// readRecord reads one line, or a whole PEM private key block when one starts
+// on that line, so a key split over real newlines is matched as one secret.
+func readRecord(r *bufio.Reader) ([]byte, error) {
+	rec, err := r.ReadBytes('\n')
+	i := bytes.LastIndex(rec, []byte("PRIVATE KEY-----"))
+	if i < 0 || !bytes.Contains(rec, []byte("-----BEGIN ")) {
+		return rec, err
+	}
+	for err == nil && len(rec)-i < 64<<10 && !bytes.Contains(rec[i:], []byte("-----END ")) {
+		var line []byte
+		line, err = r.ReadBytes('\n')
+		rec = append(rec, line...)
+	}
+	return rec, err
 }

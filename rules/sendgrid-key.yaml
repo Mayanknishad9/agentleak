@@ -4,7 +4,7 @@ severity: medium
 description: A SendGrid API key.
 keywords: ['SG.']
 token: true
-pattern: 'SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b'
+pattern: 'SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{42}(?:[A-Za-z0-9_]\b|-)'
 examples:
   match:
     - text: 'SENDGRID_API_KEY=SG${}.${rep:aB3dE_:3}aB3d.${rep:xY7z-:8}aB3'
