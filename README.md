@@ -18,7 +18,7 @@
 
 ## Why
 
-Claude Code, Codex, Copilot CLI, Gemini CLI and other coding agents save a full transcript of every session in your home folder, including the output of every command they run. When an agent runs `cat .env`, `printenv` or `kubectl config view --raw`, or prints a connection string while debugging, that secret ends up in a plain-text log:
+Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and other coding agents save a full transcript of every session in your home folder, including the output of every command they run. When an agent runs `cat .env`, `printenv` or `kubectl config view --raw`, or prints a connection string while debugging, that secret ends up in a plain-text log:
 
 - outside every repository, so `.gitignore`, pre-commit hooks and repository secret scanners never see it;
 - inside a home folder that gets synced (OneDrive, iCloud, Dropbox), backed up, copied to new laptops and zipped into bug reports.
@@ -129,6 +129,7 @@ Exit status: `0` nothing found, `1` secrets found (`scan`), `2` error.
 | Cline / Roo | `~/.cline/data/tasks` |
 | opencode | `~/.local/share/opencode/storage` |
 | Aider | `~/.aider.chat.history.md` |
+| Cursor | `~/.cursor/projects`, and the chat databases (`state.vscdb`) in Cursor's `globalStorage` and `workspaceStorage` |
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`) are skipped: the agent needs them to run.
 
@@ -148,7 +149,7 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 ## Limits
 
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
-- Cursor keeps chat history in SQLite databases, which are not scanned yet ([#11](https://github.com/Mayanknishad9/agentleak/issues/11)).
+- Cursor's chat databases are scanned but not redacted: changing them while Cursor runs could damage your chats. `fix` lists them; delete those chats in Cursor. Cursor's plain-text transcripts are redacted like any other log.
 - Redacting from one finding rewrites the whole file, so other secrets in the same file are redacted too.
 
 ## Contributing

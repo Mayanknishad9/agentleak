@@ -1,0 +1,11 @@
+id: cursor
+name: Cursor
+homepage: https://cursor.com
+paths:
+  - ~/.cursor/projects
+  - $APPDATA/Cursor/User/globalStorage/state.vscdb
+  - $APPDATA/Cursor/User/workspaceStorage/*/state.vscdb
+  - ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb
+  - ~/Library/Application Support/Cursor/User/workspaceStorage/*/state.vscdb
+  - ~/.config/Cursor/User/globalStorage/state.vscdb
+  - ~/.config/Cursor/User/workspaceStorage/*/state.vscdb

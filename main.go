@@ -136,13 +136,23 @@ func runFix(home string, extra []string, yes, force bool) int {
 		fmt.Println("✓ Nothing to redact.")
 		return 0
 	}
-	targets := map[string]bool{}
+	targets, databases := map[string]bool{}, map[string]bool{}
 	for _, l := range leaks {
 		for _, f := range l.Files {
+			if isChatDB(f) {
+				databases[f] = true
+				continue
+			}
 			targets[f] = true
 		}
 	}
-	fmt.Printf("%d secret(s) in %d file(s) will be replaced with [REDACTED:<type>].\n", len(leaks), len(targets))
+	for f := range databases {
+		fmt.Printf("%s: %v.\n", shortPath(home, f), errDatabase)
+	}
+	if len(targets) == 0 {
+		return 0
+	}
+	fmt.Printf("Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
 	fmt.Println("The rest of each file is kept; the change cannot be undone.")
 	if !yes {
 		fmt.Print("Redact now? [y/N] ")

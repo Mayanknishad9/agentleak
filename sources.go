@@ -54,9 +54,10 @@ func Discover(home string, extra []string) []File {
 	}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			p := expandPath(home, raw)
-			if _, err := os.Stat(p); err == nil {
-				add(a.Name, p, a.Skip)
+			for _, p := range matchPath(expandPath(home, raw)) {
+				if _, err := os.Stat(p); err == nil {
+					add(a.Name, p, a.Skip)
+				}
 			}
 		}
 	}
@@ -64,6 +65,16 @@ func Discover(home string, extra []string) []File {
 		add("custom", p, nil)
 	}
 	return out
+}
+
+// matchPath expands a "*" in the path. Other paths are returned as they are,
+// so a home folder named "a[b]" is not read as a pattern.
+func matchPath(p string) []string {
+	if !strings.Contains(p, "*") {
+		return []string{p}
+	}
+	found, _ := filepath.Glob(p)
+	return found
 }
 
 // isBinary reports a NUL byte in the first 8 KB: images, sqlite, archives.

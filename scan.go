@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -32,6 +33,9 @@ func ScanFile(path string, fn func(f Finding)) error {
 	defer fh.Close()
 	r := bufio.NewReaderSize(fh, 1<<20)
 	if head, _ := r.Peek(8192); isBinary(head) {
+		if isChatDB(path) && bytes.HasPrefix(head, sqliteMagic) {
+			return scanChatDB(path, fn)
+		}
 		return nil
 	}
 	for {
@@ -49,7 +53,7 @@ func ScanFile(path string, fn func(f Finding)) error {
 }
 
 // Scan checks every file and groups the findings by secret.
-func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
+func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 	byKey := map[string]*Leak{}
 	for _, file := range files {
 		info, err := os.Stat(file.Path)
@@ -72,7 +76,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 		})
 		if err == nil {
 			scanned++
-			bytes += file.Size
+			size += file.Size
 		}
 	}
 	for _, l := range byKey {
@@ -84,7 +88,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 		}
 		return leaks[i].LastSeen.After(leaks[j].LastSeen)
 	})
-	return leaks, scanned, bytes
+	return leaks, scanned, size
 }
 
 func addOnce(xs []string, x string) []string {

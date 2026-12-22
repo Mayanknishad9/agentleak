@@ -27,6 +27,9 @@ func RedactFile(path string) (int, error) {
 	r := bufio.NewReaderSize(in, 1<<20)
 	if head, _ := r.Peek(8192); isBinary(head) {
 		in.Close()
+		if isChatDB(path) {
+			return 0, errDatabase
+		}
 		return 0, nil
 	}
 
