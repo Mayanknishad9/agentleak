@@ -47,12 +47,13 @@ func Discover(home string, extra []string) []File {
 	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
 		// WalkDir does not follow a link at its root, and a moved log folder is often one.
-		// EvalSymlinks leaves Windows junctions as they are; a trailing separator follows them.
-		if real, err := filepath.EvalSymlinks(root); err == nil {
-			root = real
-		}
+		// A trailing separator makes it follow; that also works for Windows junctions.
 		if info, err := os.Stat(root); err == nil && info.IsDir() {
 			root += string(filepath.Separator)
+		} else if link, err := os.Lstat(root); err == nil && link.Mode()&fs.ModeSymlink != 0 {
+			if real, err := filepath.EvalSymlinks(root); err == nil {
+				root = real // fix must rewrite the file, not replace the link
+			}
 		}
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
