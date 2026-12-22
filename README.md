@@ -1,95 +1,137 @@
+<div align="center">
+
 # agentleak
 
-**Find the API keys your AI coding agent saved to disk, and wipe them.**
+**Find the API keys and passwords your AI coding agent saved to disk, and redact them.**
 
-Claude Code, Codex, Copilot CLI, Gemini CLI and other agents keep a full transcript of every session on your machine, including the output of every command they ran. When an agent runs `cat .env`, `kubectl config view --raw`, `printenv` or prints a connection string while debugging, that secret is now sitting in a plain-text log in your home folder, outside every `.gitignore`, often backed up or synced.
+[![CI](https://img.shields.io/github/actions/workflow/status/Mayanknishad9/agentleak/ci.yml?branch=master&label=CI)](https://github.com/Mayanknishad9/agentleak/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Mayanknishad9/agentleak)](https://github.com/Mayanknishad9/agentleak/releases/latest)
+[![Go](https://img.shields.io/github/go-mod/go-version/Mayanknishad9/agentleak)](go.mod)
+[![License](https://img.shields.io/github/license/Mayanknishad9/agentleak)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 
-`agentleak` scans those logs, tells you which secrets leaked and where, and redacts them in place.
+<img src="docs/dashboard.png" alt="The agentleak dashboard listing seven leaked secrets by severity, with masked values, the agent that saved each one and when" width="880">
 
-```console
+<sub>Demo data. Every value shown is fake.</sub>
+
+</div>
+
+## Why
+
+Claude Code, Codex, Copilot CLI, Gemini CLI and other coding agents save a full transcript of every session in your home folder, including the output of every command they run. When an agent runs `cat .env`, `printenv` or `kubectl config view --raw`, or prints a connection string while debugging, that secret ends up in a plain-text log:
+
+- outside every repository, so `.gitignore`, pre-commit hooks and repository secret scanners never see it;
+- inside a home folder that gets synced (OneDrive, iCloud, Dropbox), backed up, copied to new laptops and zipped into bug reports.
+
+agentleak scans those logs, shows which secrets leaked, where and when, and redacts them in place. The first run on the author's own machine found a real database password repeated 16 times in old Claude Code sessions.
+
+## Install
+
+| Platform | Command |
+|---|---|
+| Windows ([Scoop](https://scoop.sh)) | `scoop bucket add mayank https://github.com/Mayanknishad9/scoop-bucket` then `scoop install agentleak` |
+| macOS and Linux ([Homebrew](https://brew.sh)) | `brew install Mayanknishad9/tap/agentleak` |
+| Any, with Go 1.25+ | `go install github.com/Mayanknishad9/agentleak@latest` |
+
+Prebuilt binaries for Windows, macOS and Linux (amd64 and arm64) are on the [releases page](https://github.com/Mayanknishad9/agentleak/releases/latest). Each is a single file with no dependencies. Verify a download against `checksums.txt`:
+
+```sh
+sha256sum --ignore-missing -c checksums.txt          # Linux
+shasum -a 256 --ignore-missing -c checksums.txt      # macOS
+```
+
+```powershell
+(Get-FileHash .\agentleak_v0.3.2_windows_amd64.exe -Algorithm SHA256).Hash.ToLower()   # compare with checksums.txt
+```
+
+## Quick start
+
+```sh
+agentleak scan     # read-only report; exit code 1 if anything is found
+agentleak serve    # the same report as a local dashboard in your browser
+agentleak fix      # redact every finding, after a confirmation
+```
+
+```text
 $ agentleak scan
-Scanned 1018 files (318 MB) in 15.4s
-Claude Code (983), Codex (8), Copilot CLI (27)
+Scanned 56 files (9 MB) in 100ms
+Claude Code (14), Codex (14), Copilot CLI (14), Gemini CLI (14)
 
-✗ 3 secret(s) found in agent session logs
+✗ 7 secret(s) found in agent session logs
 
-  AWS access key ID          AKIAQW…EFGH           2× in 1 file(s)  Claude Code  last 2026-12-19
-                             ~/.claude/projects/-home-me-api/3f2a…jsonl
-  GitHub token               ghp_A1…b2c3           6× in 3 file(s)  Claude Code, Codex  last 2026-12-21
-                             ~/.codex/sessions/2026/12/21/rollout-…jsonl
-  Database URL with password pa… (16 chars)       16× in 2 file(s)  Claude Code  last 2026-09-30
-                             ~/.claude/projects/-home-me-shop/9c1e…jsonl
+  Stripe live key              sk_liv…51Hx            1× in 1 file(s)  Codex  last 2026-12-16
+                               ~/.codex/sessions/2026/12/session-02.jsonl
+  AWS access key ID            AKIAQW…DFGH            1× in 1 file(s)  Codex  last 2026-12-05
+                               ~/.codex/sessions/2026/12/session-00.jsonl
+  GitHub token                 ghp_Q7…Q7r9            3× in 3 file(s)  Claude Code, Codex  last 2026-12-10
+                               ~/.claude/projects/-home-dev-shop/session-00.jsonl
+  Database URL with password   Pg… (10 chars)         1× in 1 file(s)  Claude Code  last 2026-11-08
+                               ~/.claude/projects/-home-dev-shop/session-01.jsonl
+  ...
 
 What to do:
   1. Rotate every key above: the logs may already be synced, backed up or shared.
   2. Run "agentleak fix" to redact them from the logs.
   3. Keep secrets out of the agent's reach: load them from a secret manager,
      not a .env file in the project.
-
-$ agentleak fix
-3 secret(s) in 5 file(s) will be replaced with [REDACTED:<type>].
-The rest of each file is kept; the change cannot be undone.
-Redact now? [y/N] y
-✓ Redacted 24 occurrence(s).
 ```
 
-(Values shown are fake. The first run of this tool on its author's own machine found a real database password repeated 16 times in old Claude Code sessions.)
+Rotate the key with its provider first. Redacting a log removes the copy on disk; it doesn't revoke the key.
 
-## Install
-
-```sh
-go install github.com/Mayanknishad9/agentleak@latest
-```
-
-Or download a binary for Windows, macOS or Linux from [Releases](https://github.com/Mayanknishad9/agentleak/releases). It's a single file with no dependencies.
-
-## Usage
+## Commands
 
 | Command | What it does |
 |---|---|
-| `agentleak scan` | Read-only report. Exit code 1 if anything is found, so it works in scripts and cron. |
-| `agentleak scan --json` | Machine-readable report (secrets masked, plus a SHA-256 fingerprint to compare runs). |
-| `agentleak fix` | Redact every finding in place, after a confirmation. `--yes` skips the prompt. |
-| `agentleak serve` | Local dashboard in your browser: filter findings by severity and agent, see every file, redact per finding. |
-| `agentleak sources` | List the folders it checks. |
-| `agentleak rules` | List the detection rules and their severity. |
-| `--path DIR` | Also scan another file or folder (repeatable), for example a project's `.aider.chat.history.md`. |
+| `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
+| `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
+| `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
+| `agentleak sources` | Lists the folders it checks. |
+| `agentleak rules` | Lists the detection rules and their severity. |
+| `agentleak version` | Prints the version. |
 
-`fix` rewrites each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. It skips files written in the last two minutes, because a running agent may still be appending to them: close the agent and run it again, or pass `--force`. Redacted values become `[REDACTED:github-token]` and similar, which keeps JSON transcripts valid, so the agent can still open old sessions.
+`--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
 
-### Dashboard
-
-`agentleak serve` starts a dashboard at `http://127.0.0.1:7777` and opens it. It listens on loopback only and needs the one-time token in the printed URL, so other websites open in your browser can't read it. Secrets are shown masked. Redacting from the dashboard asks first and skips files an agent is still writing.
+Exit status: `0` nothing found, `1` secrets found (`scan`), `2` error.
 
 ## What it checks
 
-Every agent and every rule is one small YAML file, compiled into the binary:
+**Agents.** Each agent is one file in [`adapters/`](adapters):
 
-- [`adapters/`](adapters): where each agent keeps its history. Claude Code, Codex, Copilot CLI, Gemini CLI, Cline / Roo, opencode and Aider today.
-- [`rules/`](rules): one file per secret type, with its severity and its own test examples.
+| Agent | Folders |
+|---|---|
+| Claude Code | `~/.claude/projects`, `history.jsonl`, `paste-cache`, `file-history`, `shell-snapshots`, `todos` |
+| Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log` |
+| Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
+| Gemini CLI | `~/.gemini/tmp` |
+| Cline / Roo | `~/.cline/data/tasks` |
+| opencode | `~/.local/share/opencode/storage` |
+| Aider | `~/.aider.chat.history.md` |
 
-The agents' own login files (`auth.json`, `.credentials.json`) are skipped on purpose: the agent needs them to run.
+The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`) are skipped: the agent needs them to run.
 
-**Secrets detected:** private keys (PEM, including JSON-escaped ones split across `\n`), AWS access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, Hugging Face, npm, DigitalOcean and SendGrid tokens, Telegram bot tokens, kubeconfig client keys and bearer tokens, and passwords in `postgres://`, `mysql://`, `mongodb+srv://`, `redis://` and `amqp://` URLs.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, including keys split across JSON-escaped `\n`), AWS access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, Hugging Face, npm, DigitalOcean and SendGrid tokens, Telegram bot tokens, kubeconfig client keys and bearer tokens, and passwords in `postgres://`, `mysql://`, `mongodb+srv://`, `redis://` and `amqp://` URLs.
 
-Rules are tuned for precision: obvious placeholders (`your-key-here`, `example`, `xxxx`, `<token>`) are ignored, and a token glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, docs placeholders, the rules' own source code) was correctly left alone.
+**Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
-## Why this matters
+## Safety
 
-- Agents run commands you don't read line by line. One `cat .env` is enough.
-- Session logs live outside your repository, so `.gitignore`, pre-commit hooks and repo secret scanners never see them.
-- Home folders get synced (OneDrive, iCloud, Dropbox), backed up, zipped into bug reports, and copied to new laptops.
-- Security research in late 2026 found that most coding agents save tool output to disk and that several can edit their own deny rules.
+- `scan`, `sources`, `rules` and the dashboard's report are read-only.
+- `fix` writes each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. Unchanged files are not touched.
+- Files written in the last 2 minutes are skipped, because a running agent may still be appending. Close the agent and run again, or pass `--force`.
+- Redacted values become `[REDACTED:github-token]` and similar. JSON transcripts stay valid, so agents can still open old sessions.
+- Secrets are always masked in output: the first 6 and last 4 characters of values of 20 characters or more, and only the first 2 characters and the length of shorter ones.
+- The dashboard listens on loopback only. Every API call needs the random token in the printed URL and a loopback `Host` header, so other websites open in your browser can't read findings or trigger a redaction.
 
 ## Limits
 
-- Pattern-based: it finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines aren't flagged, to keep false alarms low.
-- Cursor's chat history lives in a SQLite database and isn't scanned yet.
-- Redacting a log doesn't un-leak the key. Rotate it.
+- Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
+- Cursor keeps chat history in SQLite databases, which are not scanned yet ([#11](https://github.com/Mayanknishad9/agentleak/issues/11)).
+- Redacting from one finding rewrites the whole file, so other secrets in the same file are redacted too.
 
 ## Contributing
 
-Adding an agent or a secret type is one YAML file and no Go. Each rule carries its own examples, and `go test` runs them. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/Mayanknishad9/agentleak/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Adding an agent or a secret type is one YAML file and no Go code; `go test` runs each rule's own examples. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/Mayanknishad9/agentleak/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

@@ -113,9 +113,9 @@ func printReport(home string, leaks []*Leak, scanned int, size int64, agents str
 	}
 	fmt.Printf("✗ %d secret(s) found in agent session logs\n\n", len(leaks))
 	for _, l := range leaks {
-		fmt.Printf("  %-26s %-20s %3d× in %d file(s)  %s  last %s\n",
+		fmt.Printf("  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
-		fmt.Printf("  %-26s %s\n", "", shortPath(home, l.Files[0]))
+		fmt.Printf("  %-28s %s\n", "", shortPath(home, l.Files[0]))
 	}
 	fmt.Println(`
 What to do:
