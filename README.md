@@ -50,11 +50,16 @@ Or download a binary for Windows, macOS or Linux from [Releases](https://github.
 | `agentleak scan` | Read-only report. Exit code 1 if anything is found, so it works in scripts and cron. |
 | `agentleak scan --json` | Machine-readable report (secrets masked, plus a SHA-256 fingerprint to compare runs). |
 | `agentleak fix` | Redact every finding in place, after a confirmation. `--yes` skips the prompt. |
+| `agentleak serve` | Local dashboard in your browser: filter findings by severity and agent, see every file, redact per finding. |
 | `agentleak sources` | List the folders it checks. |
 | `agentleak rules` | List the detection rules and their severity. |
 | `--path DIR` | Also scan another file or folder (repeatable), for example a project's `.aider.chat.history.md`. |
 
 `fix` rewrites each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. It skips files written in the last two minutes, because a running agent may still be appending to them: close the agent and run it again, or pass `--force`. Redacted values become `[REDACTED:github-token]` and similar, which keeps JSON transcripts valid, so the agent can still open old sessions.
+
+### Dashboard
+
+`agentleak serve` starts a dashboard at `http://127.0.0.1:7777` and opens it. It listens on loopback only and needs the one-time token in the printed URL, so other websites open in your browser can't read it. Secrets are shown masked. Redacting from the dashboard asks first and skips files an agent is still writing.
 
 ## What it checks
 

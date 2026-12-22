@@ -19,6 +19,7 @@ const usage = `agentleak finds secrets that AI coding agents saved in their sess
 Usage:
   agentleak scan [--json] [--path DIR]...      report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--path DIR]...  redact them in place
+  agentleak serve [--addr 127.0.0.1:7777] [--no-open]  local dashboard in the browser
   agentleak sources                            list the folders it checks
   agentleak rules                              list the detection rules
   agentleak version
@@ -41,6 +42,8 @@ func main() {
 	asJSON := fl.Bool("json", false, "print JSON")
 	yes := fl.Bool("yes", false, "redact without asking")
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
+	addr := fl.String("addr", "127.0.0.1:7777", "dashboard address (loopback only)")
+	noOpen := fl.Bool("no-open", false, "don't open the browser")
 	var extra paths
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
 	fl.Usage = func() { fmt.Fprint(os.Stderr, usage) }
@@ -55,6 +58,8 @@ func main() {
 		os.Exit(runScan(home, extra, *asJSON))
 	case "fix":
 		os.Exit(runFix(home, extra, *yes, *force))
+	case "serve":
+		os.Exit(runServe(home, extra, *addr, !*noOpen))
 	case "sources":
 		for _, a := range adapters {
 			for _, p := range a.Paths {

@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestServeGuards(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "projects")
+	os.MkdirAll(dir, 0o755)
+	secret := "gh" + "p_" + strings.Repeat("A1b2", 9)
+	log := filepath.Join(dir, "s.jsonl")
+	os.WriteFile(log, []byte(`{"output":"token=`+secret+`"}`+"\n"), 0o600)
+
+	s := newServer(home, nil, "127.0.0.1:7777")
+	h := s.routes()
+	do := func(method, path, host, token, ctype, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = host
+		if token != "" {
+			r.Header.Set("X-Agentleak-Token", token)
+		}
+		if ctype != "" {
+			r.Header.Set("Content-Type", ctype)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	good := "127.0.0.1:7777"
+
+	tests := []struct {
+		name, method, path, host, token, ctype, body string
+		want                                         int
+	}{
+		{"page needs no token", "GET", "/", good, "", "", "", 200},
+		{"localhost host allowed", "GET", "/", "localhost:7777", "", "", "", 200},
+		{"rebinding host refused", "GET", "/", "evil.example:7777", "", "", "", 403},
+		{"scan without token", "GET", "/api/scan", good, "", "", "", 403},
+		{"scan with wrong token", "GET", "/api/scan", good, "nope", "", "", 403},
+		{"fix by GET", "GET", "/api/fix", good, s.token, "", "", 405},
+		{"fix as form post", "POST", "/api/fix", good, s.token, "application/x-www-form-urlencoded", "fingerprints=x", 415},
+		{"fix unknown fingerprint", "POST", "/api/fix", good, s.token, "application/json", `{"fingerprints":["nope"]}`, 409},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := do(tt.method, tt.path, tt.host, tt.token, tt.ctype, tt.body); w.Code != tt.want {
+				t.Fatalf("status %d, want %d: %s", w.Code, tt.want, w.Body)
+			}
+		})
+	}
+
+	w := do("GET", "/api/scan", good, s.token, "", "")
+	if w.Code != 200 || strings.Contains(w.Body.String(), secret) || strings.Contains(w.Body.String(), home) {
+		t.Fatalf("scan leaked the secret or the home path: %d %s", w.Code, w.Body)
+	}
+	var res scanResult
+	json.Unmarshal(w.Body.Bytes(), &res)
+	if len(res.Leaks) != 1 || res.Leaks[0].RuleID != "github-token" {
+		t.Fatalf("leaks = %+v", res.Leaks)
+	}
+
+	// The file was just written, so it counts as in use unless forced.
+	body := `{"fingerprints":["` + res.Leaks[0].Fingerprint + `"]}`
+	w = do("POST", "/api/fix", good, s.token, "application/json", body)
+	if !strings.Contains(w.Body.String(), `"redacted":0`) || !strings.Contains(w.Body.String(), "s.jsonl") {
+		t.Fatalf("recent file not skipped: %s", w.Body)
+	}
+	w = do("POST", "/api/fix", good, s.token, "application/json", `{"force":true,"fingerprints":["`+res.Leaks[0].Fingerprint+`"]}`)
+	if !strings.Contains(w.Body.String(), `"redacted":1`) {
+		t.Fatalf("forced fix: %s", w.Body)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), secret) || !strings.Contains(string(b), "[REDACTED:github-token]") {
+		t.Fatalf("file after fix: %s", b)
+	}
+}
