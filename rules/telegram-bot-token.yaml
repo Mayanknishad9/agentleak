@@ -4,8 +4,10 @@ severity: medium
 description: A Telegram bot API token.
 keywords: [':AA']
 token: true
-pattern: '[0-9]{8,10}:AA[A-Za-z0-9_-]{33}\b'
+pattern: '(?:bot)?[0-9]{8,10}:AA[A-Za-z0-9_-]{32}(?:[A-Za-z0-9_]\b|-)'
 examples:
   match:
+    - text: 'https://api.telegram.org/bot1234567890:A${}A${rep:hJ5k:8}x/getMe'
+      secret: 'bot1234567890:A${}A${rep:hJ5k:8}x'
     - text: 'TELEGRAM_TOKEN=1234567890:A${}A${rep:hJ5k:8}x'
       secret: '1234567890:A${}A${rep:hJ5k:8}x'

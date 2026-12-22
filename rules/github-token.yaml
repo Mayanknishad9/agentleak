@@ -4,9 +4,11 @@ severity: high
 description: A classic GitHub personal access, OAuth, user-to-server, server-to-server or refresh token.
 keywords: ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_']
 token: true
-pattern: 'gh[pousr]_[A-Za-z0-9]{36,255}\b'
+pattern: 'ghs_[A-Za-z0-9._-]{36,}|gh[pousr]_[A-Za-z0-9]{36,255}\b'
 examples:
   match:
+    - text: 'GITHUB_TOKEN=gh${}s_12345_eyJ${rep:hbGciOiJ:9}.eyJ${rep:pc3Mi:9}.${rep:a-B_9:9}'
+      secret: 'gh${}s_12345_eyJ${rep:hbGciOiJ:9}.eyJ${rep:pc3Mi:9}.${rep:a-B_9:9}'
     - text: '{"output":"token=gh${}p_${rep:A1b2:9}"}'
       secret: 'gh${}p_${rep:A1b2:9}'
     - text: '{"output":"env\ngh${}p_${rep:A1b2:9}\nok"}'

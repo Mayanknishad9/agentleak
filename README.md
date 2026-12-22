@@ -114,7 +114,7 @@ Rotate them, then close the session and run "agentleak fix".
 
 `--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
 
-Exit status: `0` nothing found, `1` secrets found (`scan`), `2` error.
+Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk, `2` error. `fix` returns `1` when it skipped a file.
 
 ## What it checks
 
@@ -122,7 +122,7 @@ Exit status: `0` nothing found, `1` secrets found (`scan`), `2` error.
 
 | Agent | Folders |
 |---|---|
-| Claude Code | `~/.claude/projects`, `history.jsonl`, `paste-cache`, `file-history`, `shell-snapshots`, `todos` |
+| Claude Code | `~/.claude/projects`, `history.jsonl`, `paste-cache`, `file-history`, `shell-snapshots`, `todos`, `debug`, `plans` |
 | Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log` |
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
 | Gemini CLI | `~/.gemini/tmp` |
@@ -133,14 +133,14 @@ Exit status: `0` nothing found, `1` secrets found (`scan`), `2` error.
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`) are skipped: the agent needs them to run.
 
-**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, including keys split across JSON-escaped `\n`), AWS access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, Hugging Face, npm, DigitalOcean and SendGrid tokens, Telegram bot tokens, kubeconfig client keys and bearer tokens, and passwords in `postgres://`, `mysql://`, `mongodb+srv://`, `redis://` and `amqp://` URLs.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, Hugging Face, npm, DigitalOcean and SendGrid tokens, Telegram bot tokens, kubeconfig client keys and bearer tokens, and passwords in `postgres://`, `mysql://`, `mongodb+srv://`, `redis://` and `amqp://` URLs.
 
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
 ## Safety
 
 - `scan`, `sources`, `rules` and the dashboard's report are read-only.
-- `fix` writes each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. Unchanged files are not touched.
+- `fix` writes each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. Unchanged files are not touched. If an agent writes to a log while it is being redacted, `fix` leaves that log alone and says so.
 - Files written in the last 2 minutes are skipped, because a running agent may still be appending. Close the agent and run again, or pass `--force`.
 - Redacted values become `[REDACTED:github-token]` and similar. JSON transcripts stay valid, so agents can still open old sessions.
 - Secrets are always masked in output: the first 6 and last 4 characters of values of 20 characters or more, and only the first 2 characters and the length of shorter ones.
@@ -149,7 +149,9 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 ## Limits
 
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
+- Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
 - Cursor's chat databases are scanned but not redacted: changing them while Cursor runs could damage your chats. `fix` lists them; delete those chats in Cursor. Cursor's plain-text transcripts are redacted like any other log.
+- Don't publish a `--json` report. The fingerprint, length and first characters are enough to guess a short password; long random keys are safe.
 - Redacting from one finding rewrites the whole file, so other secrets in the same file are redacted too.
 
 ## Contributing

@@ -18,6 +18,20 @@ type File struct {
 // skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
+// movedBy names the variable that moves an agent's whole folder.
+var movedBy = map[string]string{"~/.claude/": "CLAUDE_CONFIG_DIR", "~/.codex/": "CODEX_HOME"}
+
+// expandPaths is expandPath plus the same path in the agent's moved folder.
+func expandPaths(home, raw string) []string {
+	out := []string{expandPath(home, raw)}
+	for prefix, env := range movedBy {
+		if dir := os.Getenv(env); dir != "" && strings.HasPrefix(raw, prefix) {
+			out = append(out, filepath.Join(dir, filepath.FromSlash(raw[len(prefix):])))
+		}
+	}
+	return out
+}
+
 // expandPath turns "~/x" and "$VAR/x" into an absolute path.
 func expandPath(home, p string) string {
 	if strings.HasPrefix(p, "~/") {
@@ -30,7 +44,16 @@ func expandPath(home, p string) string {
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
 	var out []File
+	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
+		// WalkDir does not follow a link at its root, and a moved log folder is often one.
+		// EvalSymlinks leaves Windows junctions as they are; a trailing separator follows them.
+		if real, err := filepath.EvalSymlinks(root); err == nil {
+			root = real
+		}
+		if info, err := os.Stat(root); err == nil && info.IsDir() {
+			root += string(filepath.Separator)
+		}
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil // unreadable entries are skipped, not fatal
@@ -45,18 +68,21 @@ func Discover(home string, extra []string) []File {
 				return nil
 			}
 			info, err := d.Info()
-			if err != nil || info.Size() == 0 {
+			if err != nil || info.Size() == 0 || seen[p] {
 				return nil
 			}
+			seen[p] = true
 			out = append(out, File{Agent: agent, Path: p, Size: info.Size()})
 			return nil
 		})
 	}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			for _, p := range matchPath(expandPath(home, raw)) {
-				if _, err := os.Stat(p); err == nil {
-					add(a.Name, p, a.Skip)
+			for _, expanded := range expandPaths(home, raw) {
+				for _, p := range matchPath(expanded) {
+					if _, err := os.Stat(p); err == nil {
+						add(a.Name, p, a.Skip)
+					}
 				}
 			}
 		}

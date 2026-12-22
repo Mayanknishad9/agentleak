@@ -25,7 +25,7 @@ Usage:
   agentleak hook                               used by the Claude Code plugin
   agentleak version
 
-Exit status: 0 nothing found, 1 secrets found (scan), 2 error.
+Exit status: 0 nothing found or all redacted, 1 secrets left on disk, 2 error.
 `
 
 type paths []string
@@ -35,8 +35,8 @@ func (p *paths) Set(v string) error { *p = append(*p, v); return nil }
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
+		fmt.Print(usage)
+		return
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	if cmd == "hook" {
@@ -136,21 +136,21 @@ func runFix(home string, extra []string, yes, force bool) int {
 		fmt.Println("✓ Nothing to redact.")
 		return 0
 	}
-	targets, databases := map[string]bool{}, map[string]bool{}
+	targets, kept := map[string]bool{}, map[string]error{}
 	for _, l := range leaks {
 		for _, f := range l.Files {
-			if isChatDB(f) {
-				databases[f] = true
+			if err := reportOnly(f); err != nil {
+				kept[f] = err
 				continue
 			}
 			targets[f] = true
 		}
 	}
-	for f := range databases {
-		fmt.Printf("%s: %v.\n", shortPath(home, f), errDatabase)
+	for f, err := range kept {
+		fmt.Printf("Not redacted: %s: %v.\n", shortPath(home, f), err)
 	}
 	if len(targets) == 0 {
-		return 0
+		return 1
 	}
 	fmt.Printf("Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
 	fmt.Println("The rest of each file is kept; the change cannot be undone.")
@@ -191,6 +191,9 @@ func runFix(home string, extra []string, yes, force bool) int {
 	fmt.Println()
 	if failed > 0 {
 		return 2
+	}
+	if skipped+len(kept) > 0 {
+		return 1 // secrets are still on disk
 	}
 	return 0
 }

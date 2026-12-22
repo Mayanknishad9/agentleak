@@ -7,14 +7,32 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
+
+// errSnapshot is returned by RedactFile for a Claude Code file snapshot.
+var errSnapshot = errors.New("/rewind restores your files from it, so a redacted copy would overwrite the real file. Delete it if you don't need to rewind that session")
+
+// reportOnly returns why a file is scanned but never rewritten, or nil.
+func reportOnly(path string) error {
+	if isChatDB(path) {
+		return errDatabase
+	}
+	if strings.Contains(filepath.ToSlash(path), "/file-history/") {
+		return errSnapshot
+	}
+	return nil
+}
 
 // RedactFile rewrites a file with every secret replaced, and returns how
 // many it replaced. It writes a temporary file next to the original and
 // renames it over the original only after a complete, flushed write, so an
 // interrupted run never leaves a half-written transcript.
 func RedactFile(path string) (int, error) {
+	if err := reportOnly(path); err != nil {
+		return 0, err
+	}
 	in, err := os.Open(path)
 	if err != nil {
 		return 0, err
@@ -27,9 +45,6 @@ func RedactFile(path string) (int, error) {
 	r := bufio.NewReaderSize(in, 1<<20)
 	if head, _ := r.Peek(8192); isBinary(head) {
 		in.Close()
-		if isChatDB(path) {
-			return 0, errDatabase
-		}
 		return 0, nil
 	}
 
@@ -47,7 +62,7 @@ func RedactFile(path string) (int, error) {
 		return 0, err
 	}
 	for {
-		line, rerr := r.ReadBytes('\n')
+		line, rerr := readRecord(r)
 		fs := FindLine(line)
 		n += len(fs)
 		if _, err := w.Write(Redact(line, fs)); err != nil {
@@ -75,11 +90,25 @@ func RedactFile(path string) (int, error) {
 		return 0, err
 	}
 	os.Chmod(tmp.Name(), info.Mode().Perm())
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	os.Chtimes(tmp.Name(), time.Time{}, info.ModTime()) // agents clean up old sessions by age
+	if err := replaceUnchanged(tmp.Name(), path, info); err != nil {
 		os.Remove(tmp.Name())
 		return 0, fmt.Errorf("replace %s: %w", path, err)
 	}
 	return n, nil
+}
+
+// replaceUnchanged moves tmp over path, unless path was written since info was
+// read: the new lines are not in tmp and would be lost.
+func replaceUnchanged(tmp, path string, info os.FileInfo) error {
+	now, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if now.Size() != info.Size() || !now.ModTime().Equal(info.ModTime()) {
+		return errors.New("it changed while being redacted. Close the agent and run again")
+	}
+	return os.Rename(tmp, path)
 }
 
 // activeWindow: a file written this recently may belong to a running agent,

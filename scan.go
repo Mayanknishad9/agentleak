@@ -39,7 +39,7 @@ func ScanFile(path string, fn func(f Finding)) error {
 		return nil
 	}
 	for {
-		line, err := r.ReadBytes('\n')
+		line, err := readRecord(r)
 		for _, f := range FindLine(line) {
 			fn(f)
 		}
@@ -106,4 +106,20 @@ func shortPath(home, p string) string {
 		return filepath.ToSlash(filepath.Join("~", rel))
 	}
 	return p
+}
+
+// readRecord reads one line, or a whole PEM private key block when one starts
+// on that line, so a key split over real newlines is matched as one secret.
+func readRecord(r *bufio.Reader) ([]byte, error) {
+	rec, err := r.ReadBytes('\n')
+	i := bytes.LastIndex(rec, []byte("PRIVATE KEY-----"))
+	if i < 0 || !bytes.Contains(rec, []byte("-----BEGIN ")) {
+		return rec, err
+	}
+	for err == nil && len(rec)-i < 64<<10 && !bytes.Contains(rec[i:], []byte("-----END ")) {
+		var line []byte
+		line, err = r.ReadBytes('\n')
+		rec = append(rec, line...)
+	}
+	return rec, err
 }

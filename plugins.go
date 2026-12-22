@@ -134,7 +134,7 @@ func compileRule(d RuleFile) (Rule, error) {
 	}
 	pat, group := d.Pattern, d.SecretGroup
 	if d.Token {
-		pat = `(?:^|[^A-Za-z0-9_]|\\[nrt])(` + pat + `)`
+		pat = `(?:^|[^A-Za-z0-9_]|\\[nrt]|\\u[0-9a-fA-F]{4}|\[[0-9;]*[mK]|%[0-9A-Fa-f]{2})(` + pat + `)`
 		group++
 	}
 	re, err := regexp.Compile(pat)

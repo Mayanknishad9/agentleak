@@ -97,6 +97,12 @@ func TestMask(t *testing.T) {
 	if got := Mask("s3cretPass9"); got != "s3… (11 chars)" {
 		t.Errorf("Mask(short) = %q, want %q", got, "s3… (11 chars)")
 	}
+	if got := Mask("\x1b[2Jpässwort"); got != "?[… (12 chars)" {
+		t.Errorf("Mask(escape) = %q", got)
+	}
+	if got := Mask("é"); got != "é… (1 chars)" {
+		t.Errorf("Mask(one rune) = %q", got)
+	}
 }
 
 func TestScanGroupsOneSecretAcrossFiles(t *testing.T) {

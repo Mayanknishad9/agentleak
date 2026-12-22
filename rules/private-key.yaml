@@ -3,9 +3,11 @@ name: Private key
 severity: critical
 description: A PEM private key (RSA, EC, OpenSSH, PKCS#8). Matches keys split across real or JSON-escaped newlines.
 keywords: ['PRIVATE KEY-----']
-pattern: '-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:(?:\\r\\n|\\n|\r?\n)|[A-Za-z0-9+/=: \t-])+?-----END (?:[A-Z]+ )?PRIVATE KEY-----'
+pattern: '-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\\+[nrt]|[A-Za-z0-9+/=:,→ \t\r\n-])+?-----END (?:[A-Z]+ )?PRIVATE KEY-----'
 examples:
   match:
+    - text: "1\t-----BEGIN ${}RSA PRIVATE KEY-----\n2\tProc-Type: 4,ENCRYPTED\n3\t${rep:q8Zz:16}\n4\t-----END RSA PRIVATE KEY-----"
+      secret: "-----BEGIN ${}RSA PRIVATE KEY-----\n2\tProc-Type: 4,ENCRYPTED\n3\t${rep:q8Zz:16}\n4\t-----END RSA PRIVATE KEY-----"
     - text: '{"c":"-----BEGIN ${}RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA${rep:q8:20}\n${rep:Zz:30}\n-----END RSA PRIVATE KEY-----"}'
       secret: '-----BEGIN ${}RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA${rep:q8:20}\n${rep:Zz:30}\n-----END RSA PRIVATE KEY-----'
   ignore:

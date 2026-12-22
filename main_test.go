@@ -5,8 +5,10 @@ import (
 	"testing"
 )
 
-// The tests pass their own home folder; APPDATA would still point at the real one.
+// The tests pass their own home folder; these would still point at the real one.
 func TestMain(m *testing.M) {
-	os.Unsetenv("APPDATA")
+	for _, v := range []string{"APPDATA", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+		os.Unsetenv(v)
+	}
 	os.Exit(m.Run())
 }
