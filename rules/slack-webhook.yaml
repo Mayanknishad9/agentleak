@@ -1,0 +1,10 @@
+id: slack-webhook
+name: Slack webhook URL
+severity: medium
+description: A Slack incoming webhook URL, which lets anyone post to the channel.
+keywords: ['hooks.slack.com/services/']
+pattern: 'https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}'
+examples:
+  match:
+    - text: 'curl -X POST https://hooks.slack.com/${}services/T0A1B2C3D/B0A1B2C3D/${rep:aB3dE:5}'
+      secret: 'https://hooks.slack.com/${}services/T0A1B2C3D/B0A1B2C3D/${rep:aB3dE:5}'

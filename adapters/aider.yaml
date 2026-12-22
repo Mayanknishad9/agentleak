@@ -1,0 +1,5 @@
+id: aider
+name: Aider
+homepage: https://aider.chat
+paths:
+  - ~/.aider.chat.history.md

@@ -51,21 +51,17 @@ Or download a binary for Windows, macOS or Linux from [Releases](https://github.
 | `agentleak scan --json` | Machine-readable report (secrets masked, plus a SHA-256 fingerprint to compare runs). |
 | `agentleak fix` | Redact every finding in place, after a confirmation. `--yes` skips the prompt. |
 | `agentleak sources` | List the folders it checks. |
+| `agentleak rules` | List the detection rules and their severity. |
 | `--path DIR` | Also scan another file or folder (repeatable), for example a project's `.aider.chat.history.md`. |
 
 `fix` rewrites each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. It skips files written in the last two minutes, because a running agent may still be appending to them: close the agent and run it again, or pass `--force`. Redacted values become `[REDACTED:github-token]` and similar, which keeps JSON transcripts valid, so the agent can still open old sessions.
 
 ## What it checks
 
-| Agent | Folders |
-|---|---|
-| Claude Code | `~/.claude/projects`, `history.jsonl`, `paste-cache`, `file-history`, `shell-snapshots`, `todos` |
-| Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log` |
-| Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
-| Gemini CLI | `~/.gemini/tmp` |
-| Cline / Roo | `~/.cline/data/tasks` |
-| opencode | `~/.local/share/opencode/storage` |
-| Aider | `~/.aider.chat.history.md` |
+Every agent and every rule is one small YAML file, compiled into the binary:
+
+- [`adapters/`](adapters): where each agent keeps its history. Claude Code, Codex, Copilot CLI, Gemini CLI, Cline / Roo, opencode and Aider today.
+- [`rules/`](rules): one file per secret type, with its severity and its own test examples.
 
 The agents' own login files (`auth.json`, `.credentials.json`) are skipped on purpose: the agent needs them to run.
 
@@ -88,8 +84,8 @@ Rules are tuned for precision: obvious placeholders (`your-key-here`, `example`,
 
 ## Contributing
 
-New agent folder or a key format that's missing? Open an issue or PR: sources are in `sources.go`, rules in `rules.go`, and every rule needs a test in `rules_test.go`. Tests build fake keys at runtime, so no real-looking secret is ever committed.
+Adding an agent or a secret type is one YAML file and no Go. Each rule carries its own examples, and `go test` runs them. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/Mayanknishad9/agentleak/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
 ## License
 
-[MIT](LICENSE)
+[Apache-2.0](LICENSE)

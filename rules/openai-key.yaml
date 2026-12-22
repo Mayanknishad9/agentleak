@@ -1,0 +1,13 @@
+id: openai-key
+name: OpenAI API key
+severity: high
+description: An OpenAI project, service-account, admin or legacy API key.
+keywords: ['sk-proj-', 'sk-svcacct-', 'sk-admin-', 'T3BlbkFJ']
+token: true
+pattern: 'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b'
+examples:
+  match:
+    - text: '"OPENAI_API_KEY": "sk-${}proj-${rep:Ab3d:12}"'
+      secret: 'sk-${}proj-${rep:Ab3d:12}'
+  ignore:
+    - 'export OPENAI_API_KEY=sk-proj-your-key-goes-here-example-xxxxxxxxxxxxxxxxxxxxxxxx'

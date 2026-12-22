@@ -16,6 +16,7 @@ import (
 type Leak struct {
 	RuleID      string    `json:"rule"`
 	Name        string    `json:"name"`
+	Severity    string    `json:"severity"`
 	Masked      string    `json:"masked"`
 	Fingerprint string    `json:"fingerprint"` // sha256 prefix: compare runs without storing the secret
 	Agents      []string  `json:"agents"`
@@ -62,7 +63,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 			key := hex.EncodeToString(sum[:])[:12]
 			l := byKey[key]
 			if l == nil {
-				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Masked: Mask(f.Value), Fingerprint: key}
+				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}
 				byKey[key] = l
 			}
 			l.Count++
@@ -81,8 +82,8 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 		leaks = append(leaks, l)
 	}
 	sort.Slice(leaks, func(i, j int) bool {
-		if leaks[i].RuleID != leaks[j].RuleID {
-			return severity(leaks[i].RuleID) < severity(leaks[j].RuleID)
+		if si, sj := severities[leaks[i].Severity], severities[leaks[j].Severity]; si != sj {
+			return si < sj
 		}
 		return leaks[i].LastSeen.After(leaks[j].LastSeen)
 	})
@@ -96,18 +97,6 @@ func addOnce(xs []string, x string) []string {
 		}
 	}
 	return append(xs, x)
-}
-
-// severity orders the report: keys that grant broad access first.
-func severity(id string) int {
-	order := []string{"private-key", "aws-access-key", "kubeconfig-credential", "github-token", "github-pat",
-		"gitlab-token", "stripe-key", "anthropic-key", "openai-key", "db-url-password"}
-	for i, v := range order {
-		if v == id {
-			return i
-		}
-	}
-	return len(order)
 }
 
 // shortPath shows a path relative to home, which is shorter and hides the username.

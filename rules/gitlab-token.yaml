@@ -1,0 +1,11 @@
+id: gitlab-token
+name: GitLab token
+severity: high
+description: A GitLab personal, project or group access token.
+keywords: ['glpat-']
+token: true
+pattern: 'glpat-[A-Za-z0-9_-]{20,}\b'
+examples:
+  match:
+    - text: 'GITLAB_TOKEN=glp${}at-${rep:aB3dE:5}'
+      secret: 'glp${}at-${rep:aB3dE:5}'

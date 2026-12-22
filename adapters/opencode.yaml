@@ -1,0 +1,7 @@
+id: opencode
+name: opencode
+homepage: https://github.com/sst/opencode
+paths:
+  - ~/.local/share/opencode/storage
+skip:
+  - auth.json

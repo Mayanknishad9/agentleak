@@ -1,0 +1,23 @@
+name: New agent
+description: An AI agent whose history agentleak should scan
+labels: [adapter]
+body:
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and version
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Where it stores history
+      description: Folders per OS, and which files hold the agent's own login (to skip).
+    validations:
+      required: true
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to add the adapter file myself

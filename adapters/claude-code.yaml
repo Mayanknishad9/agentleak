@@ -1,0 +1,12 @@
+id: claude-code
+name: Claude Code
+homepage: https://docs.claude.com/en/docs/claude-code
+paths:
+  - ~/.claude/projects
+  - ~/.claude/history.jsonl
+  - ~/.claude/paste-cache
+  - ~/.claude/file-history
+  - ~/.claude/shell-snapshots
+  - ~/.claude/todos
+skip:
+  - .credentials.json

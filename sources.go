@@ -8,35 +8,6 @@ import (
 	"strings"
 )
 
-// Source is one place an agent writes conversation or tool history to disk.
-type Source struct {
-	Agent string
-	Path  string // a file or a directory, relative to the home directory
-}
-
-// Where each agent keeps transcripts, prompt history, pasted text, copies of
-// edited files and shell snapshots. Credential files the agent needs to run
-// (auth.json, .credentials.json) are deliberately not listed.
-var sources = []Source{
-	{"Claude Code", ".claude/projects"},
-	{"Claude Code", ".claude/history.jsonl"},
-	{"Claude Code", ".claude/paste-cache"},
-	{"Claude Code", ".claude/file-history"},
-	{"Claude Code", ".claude/shell-snapshots"},
-	{"Claude Code", ".claude/todos"},
-	{"Codex", ".codex/sessions"},
-	{"Codex", ".codex/archived_sessions"},
-	{"Codex", ".codex/history.jsonl"},
-	{"Codex", ".codex/log"},
-	{"Gemini CLI", ".gemini/tmp"},
-	{"Copilot CLI", ".copilot/session-state"},
-	{"Copilot CLI", ".copilot/history-session-state"},
-	{"Copilot CLI", ".copilot/logs"},
-	{"Cline / Roo", ".cline/data/tasks"},
-	{"opencode", ".local/share/opencode/storage"},
-	{"Aider", ".aider.chat.history.md"},
-}
-
 // File is a file to scan and the agent that wrote it.
 type File struct {
 	Agent string
@@ -44,14 +15,22 @@ type File struct {
 	Size  int64
 }
 
-// skipNames are files inside those folders that hold the agent's own login.
+// skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
+
+// expandPath turns "~/x" and "$VAR/x" into an absolute path.
+func expandPath(home, p string) string {
+	if strings.HasPrefix(p, "~/") {
+		return filepath.Join(home, filepath.FromSlash(p[2:]))
+	}
+	return filepath.FromSlash(os.ExpandEnv(p))
+}
 
 // Discover lists the text files under every source that exists. extra are
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
 	var out []File
-	add := func(agent, root string) {
+	add := func(agent, root string, skip []string) {
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil // unreadable entries are skipped, not fatal
@@ -62,7 +41,7 @@ func Discover(home string, extra []string) []File {
 				}
 				return nil
 			}
-			if skipNames[strings.ToLower(d.Name())] || !d.Type().IsRegular() {
+			if skipNames[strings.ToLower(d.Name())] || contains(skip, d.Name()) || !d.Type().IsRegular() {
 				return nil
 			}
 			info, err := d.Info()
@@ -73,14 +52,16 @@ func Discover(home string, extra []string) []File {
 			return nil
 		})
 	}
-	for _, s := range sources {
-		p := filepath.Join(home, filepath.FromSlash(s.Path))
-		if _, err := os.Stat(p); err == nil {
-			add(s.Agent, p)
+	for _, a := range adapters {
+		for _, raw := range a.Paths {
+			p := expandPath(home, raw)
+			if _, err := os.Stat(p); err == nil {
+				add(a.Name, p, a.Skip)
+			}
 		}
 	}
 	for _, p := range extra {
-		add("custom", p)
+		add("custom", p, nil)
 	}
 	return out
 }
@@ -91,4 +72,13 @@ func isBinary(head []byte) bool {
 		head = head[:8192]
 	}
 	return bytes.IndexByte(head, 0) >= 0
+}
+
+func contains(xs []string, x string) bool {
+	for _, v := range xs {
+		if strings.EqualFold(v, x) {
+			return true
+		}
+	}
+	return false
 }

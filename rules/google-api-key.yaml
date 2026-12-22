@@ -1,0 +1,11 @@
+id: google-api-key
+name: Google API key
+severity: medium
+description: A Google Cloud / Firebase / Maps API key.
+keywords: ['AIza']
+token: true
+pattern: 'AIza[0-9A-Za-z_-]{35}\b'
+examples:
+  match:
+    - text: 'key=AI${}za${rep:Sy7Q:8}abc&q=1'
+      secret: 'AI${}za${rep:Sy7Q:8}abc'

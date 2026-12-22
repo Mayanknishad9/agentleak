@@ -1,0 +1,24 @@
+name: New secret type
+description: A key or token format agentleak should detect
+labels: [rule]
+body:
+  - type: input
+    id: service
+    attributes:
+      label: Service
+      placeholder: e.g. Linear API key
+    validations:
+      required: true
+  - type: textarea
+    id: format
+    attributes:
+      label: Format
+      description: Prefix, length, alphabet, and a link to the provider's docs. Never paste a real key.
+    validations:
+      required: true
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to add the rule file myself

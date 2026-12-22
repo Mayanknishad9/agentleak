@@ -1,0 +1,11 @@
+id: telegram-bot-token
+name: Telegram bot token
+severity: medium
+description: A Telegram bot API token.
+keywords: [':AA']
+token: true
+pattern: '[0-9]{8,10}:AA[A-Za-z0-9_-]{33}\b'
+examples:
+  match:
+    - text: 'TELEGRAM_TOKEN=1234567890:A${}A${rep:hJ5k:8}x'
+      secret: '1234567890:A${}A${rep:hJ5k:8}x'

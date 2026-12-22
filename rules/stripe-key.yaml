@@ -1,0 +1,11 @@
+id: stripe-key
+name: Stripe live key
+severity: critical
+description: A Stripe live secret or restricted key.
+keywords: ['sk_live_', 'rk_live_']
+token: true
+pattern: '[sr]k_live_[A-Za-z0-9]{20,}\b'
+examples:
+  match:
+    - text: 'STRIPE_SECRET_KEY=sk${}_live_${rep:4eC3:6}'
+      secret: 'sk${}_live_${rep:4eC3:6}'

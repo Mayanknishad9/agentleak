@@ -1,0 +1,10 @@
+id: codex
+name: Codex
+homepage: https://github.com/openai/codex
+paths:
+  - ~/.codex/sessions
+  - ~/.codex/archived_sessions
+  - ~/.codex/history.jsonl
+  - ~/.codex/log
+skip:
+  - auth.json

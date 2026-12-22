@@ -1,0 +1,7 @@
+id: gemini-cli
+name: Gemini CLI
+homepage: https://github.com/google-gemini/gemini-cli
+paths:
+  - ~/.gemini/tmp
+skip:
+  - oauth_creds.json

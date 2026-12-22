@@ -11,63 +11,11 @@ import (
 type Rule struct {
 	ID       string
 	Name     string
+	Severity string
 	Keywords []string
 	Re       *regexp.Regexp
 	// Group is the submatch holding the secret itself; 0 means the whole match.
 	Group int
-}
-
-// Session logs store tool output inside JSON strings, so a newline in a
-// private key appears as the two characters `\n`. `(?:\\n|\n)` matches both.
-const nl = `(?:\\r\\n|\\n|\r?\n)`
-
-// tok matches a token that starts at a word boundary. In session logs a
-// token often follows an escaped newline ("\nghp_..."), where \b sees no
-// boundary between "n" and "g", so an escape sequence also counts.
-func tok(pattern string) *regexp.Regexp {
-	return regexp.MustCompile(`(?:^|[^A-Za-z0-9_]|\\[nrt])(` + pattern + `)`)
-}
-
-var rules = []Rule{
-	{ID: "private-key", Name: "Private key", Keywords: []string{"PRIVATE KEY-----"},
-		Re: regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:` + nl + `|[A-Za-z0-9+/=: \t-])+?-----END (?:[A-Z]+ )?PRIVATE KEY-----`)},
-	{ID: "aws-access-key", Name: "AWS access key ID", Keywords: []string{"AKIA", "ASIA"},
-		Re: tok(`(?:AKIA|ASIA)[A-Z2-7]{16}\b`), Group: 1},
-	{ID: "github-token", Name: "GitHub token", Keywords: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"},
-		Re: tok(`gh[pousr]_[A-Za-z0-9]{36,255}\b`), Group: 1},
-	{ID: "github-pat", Name: "GitHub fine-grained token", Keywords: []string{"github_pat_"},
-		Re: tok(`github_pat_[A-Za-z0-9_]{60,255}\b`), Group: 1},
-	{ID: "gitlab-token", Name: "GitLab token", Keywords: []string{"glpat-"},
-		Re: tok(`glpat-[A-Za-z0-9_-]{20,}\b`), Group: 1},
-	{ID: "anthropic-key", Name: "Anthropic API key", Keywords: []string{"sk-ant-"},
-		Re: tok(`sk-ant-[A-Za-z0-9_-]{32,}`), Group: 1},
-	{ID: "openai-key", Name: "OpenAI API key", Keywords: []string{"sk-proj-", "sk-svcacct-", "sk-admin-", "T3BlbkFJ"},
-		Re: tok(`sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b`), Group: 1},
-	{ID: "google-api-key", Name: "Google API key", Keywords: []string{"AIza"},
-		Re: tok(`AIza[0-9A-Za-z_-]{35}\b`), Group: 1},
-	{ID: "slack-token", Name: "Slack token", Keywords: []string{"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-"},
-		Re: tok(`xox[abprs]-[A-Za-z0-9-]{10,}\b`), Group: 1},
-	{ID: "slack-webhook", Name: "Slack webhook URL", Keywords: []string{"hooks.slack.com/services/"},
-		Re: regexp.MustCompile(`https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}`)},
-	{ID: "stripe-key", Name: "Stripe live key", Keywords: []string{"sk_live_", "rk_live_"},
-		Re: tok(`[sr]k_live_[A-Za-z0-9]{20,}\b`), Group: 1},
-	{ID: "huggingface-token", Name: "Hugging Face token", Keywords: []string{"hf_"},
-		Re: tok(`hf_[A-Za-z]{34,}\b`), Group: 1},
-	{ID: "npm-token", Name: "npm token", Keywords: []string{"npm_"},
-		Re: tok(`npm_[A-Za-z0-9]{36}\b`), Group: 1},
-	{ID: "digitalocean-token", Name: "DigitalOcean token", Keywords: []string{"dop_v1_", "doo_v1_"},
-		Re: tok(`do[op]_v1_[a-f0-9]{64}\b`), Group: 1},
-	{ID: "sendgrid-key", Name: "SendGrid API key", Keywords: []string{"SG."},
-		Re: tok(`SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b`), Group: 1},
-	{ID: "telegram-bot-token", Name: "Telegram bot token", Keywords: []string{":AA"},
-		Re: tok(`[0-9]{8,10}:AA[A-Za-z0-9_-]{33}\b`), Group: 1},
-	{ID: "kubeconfig-credential", Name: "Kubernetes credential", Keywords: []string{"client-key-data", "token:"},
-		// A kubeconfig client key, or a bearer token in a kubeconfig user entry.
-		Re:    regexp.MustCompile(`(?:client-key-data|\btoken):\s*(?:\\?")?([A-Za-z0-9+/=._-]{40,})`),
-		Group: 1},
-	{ID: "db-url-password", Name: "Database URL with password", Keywords: []string{"://"},
-		Re:    regexp.MustCompile(`\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqps?)://[^:/\s"'\\@]+:([^@\s"'\\/]{6,})@`),
-		Group: 1},
 }
 
 // Finding is one secret occurrence on one line.
@@ -79,7 +27,7 @@ type Finding struct {
 }
 
 // placeholders are values people paste into docs and examples, not secrets.
-var placeholder = regexp.MustCompile(`(?i)example|xxxxxxxx|your[_-]|redacted|placeholder|dummy|<[a-z_]+>|\*\*\*\*`)
+var placeholder = regexp.MustCompile(`(?i)example|xxxxxxxx|your[_-]|redacted|placeholder|dummy|<[a-z_]+>|\*\*\*\*|^(?:password|passw0rd|changeme|secret|admin|root|test|pass(?:word)?123)$`)
 
 // FindLine returns the secrets on one line, in order, without overlaps.
 func FindLine(line []byte) []Finding {

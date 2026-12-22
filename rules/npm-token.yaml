@@ -1,0 +1,11 @@
+id: npm-token
+name: npm token
+severity: high
+description: An npm access token, which can publish packages.
+keywords: ['npm_']
+token: true
+pattern: 'npm_[A-Za-z0-9]{36}\b'
+examples:
+  match:
+    - text: '//registry.npmjs.org/:_authToken=npm${}_${rep:a1B2:9}'
+      secret: 'npm${}_${rep:a1B2:9}'

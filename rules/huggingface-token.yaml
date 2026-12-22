@@ -1,0 +1,11 @@
+id: huggingface-token
+name: Hugging Face token
+severity: medium
+description: A Hugging Face user access token.
+keywords: ['hf_']
+token: true
+pattern: 'hf_[A-Za-z]{34,}\b'
+examples:
+  match:
+    - text: 'HF_TOKEN=hf${}_${rep:aBcDeFgH:5}'
+      secret: 'hf${}_${rep:aBcDeFgH:5}'

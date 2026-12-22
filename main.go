@@ -20,6 +20,7 @@ Usage:
   agentleak scan [--json] [--path DIR]...      report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--path DIR]...  redact them in place
   agentleak sources                            list the folders it checks
+  agentleak rules                              list the detection rules
   agentleak version
 
 Exit status: 0 nothing found, 1 secrets found (scan), 2 error.
@@ -55,8 +56,14 @@ func main() {
 	case "fix":
 		os.Exit(runFix(home, extra, *yes, *force))
 	case "sources":
-		for _, s := range sources {
-			fmt.Printf("%-12s ~/%s\n", s.Agent, s.Path)
+		for _, a := range adapters {
+			for _, p := range a.Paths {
+				fmt.Printf("%-12s %s\n", a.Name, p)
+			}
+		}
+	case "rules":
+		for _, r := range ruleDefs {
+			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
 		}
 	case "version", "--version", "-v":
 		fmt.Println("agentleak", version)

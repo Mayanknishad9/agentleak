@@ -1,0 +1,7 @@
+id: copilot-cli
+name: Copilot CLI
+homepage: https://github.com/github/copilot-cli
+paths:
+  - ~/.copilot/session-state
+  - ~/.copilot/history-session-state
+  - ~/.copilot/logs

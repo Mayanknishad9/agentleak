@@ -1,0 +1,11 @@
+id: digitalocean-token
+name: DigitalOcean token
+severity: high
+description: A DigitalOcean personal access or OAuth token.
+keywords: ['dop_v1_', 'doo_v1_']
+token: true
+pattern: 'do[op]_v1_[a-f0-9]{64}\b'
+examples:
+  match:
+    - text: 'DIGITALOCEAN_TOKEN=dop${}_v1_${rep:a1b2c3d4:8}'
+      secret: 'dop${}_v1_${rep:a1b2c3d4:8}'

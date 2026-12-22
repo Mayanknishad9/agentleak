@@ -1,0 +1,11 @@
+id: github-pat
+name: GitHub fine-grained token
+severity: high
+description: A GitHub fine-grained personal access token.
+keywords: ['github_pat_']
+token: true
+pattern: 'github_pat_[A-Za-z0-9_]{60,255}\b'
+examples:
+  match:
+    - text: 'GH_TOKEN=github${}_pat_${rep:11AB22cd_:7}'
+      secret: 'github${}_pat_${rep:11AB22cd_:7}'

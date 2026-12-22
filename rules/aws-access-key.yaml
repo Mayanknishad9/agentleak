@@ -1,0 +1,15 @@
+id: aws-access-key
+name: AWS access key ID
+severity: critical
+description: An AWS access key ID (long-term AKIA or temporary ASIA).
+keywords: ['AKIA', 'ASIA']
+token: true
+pattern: '(?:AKIA|ASIA)[A-Z2-7]{16}\b'
+examples:
+  match:
+    - text: 'export AWS_ACCESS_KEY_ID=AK${}IAQWERTYUIOPASDFGH'
+      secret: 'AK${}IAQWERTYUIOPASDFGH'
+    - text: '{"o":"id\tAK${}IAQWERTYUIOPASDFGH"}'
+      secret: 'AK${}IAQWERTYUIOPASDFGH'
+  ignore:
+    - 'iVBORw0KGgoAAAANSUhEUgAAAKIAQWERTYUIOPASDFGHxyz'

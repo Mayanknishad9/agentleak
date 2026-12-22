@@ -1,0 +1,12 @@
+id: private-key
+name: Private key
+severity: critical
+description: A PEM private key (RSA, EC, OpenSSH, PKCS#8). Matches keys split across real or JSON-escaped newlines.
+keywords: ['PRIVATE KEY-----']
+pattern: '-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:(?:\\r\\n|\\n|\r?\n)|[A-Za-z0-9+/=: \t-])+?-----END (?:[A-Z]+ )?PRIVATE KEY-----'
+examples:
+  match:
+    - text: '{"c":"-----BEGIN ${}RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA${rep:q8:20}\n${rep:Zz:30}\n-----END RSA PRIVATE KEY-----"}'
+      secret: '-----BEGIN ${}RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA${rep:q8:20}\n${rep:Zz:30}\n-----END RSA PRIVATE KEY-----'
+  ignore:
+    - '"-----BEGIN RSA PRIVATE KEY-----\n<base64-encoded PKCS8>\n-----END RSA PRIVATE KEY-----"'

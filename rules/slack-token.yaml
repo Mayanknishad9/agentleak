@@ -1,0 +1,11 @@
+id: slack-token
+name: Slack token
+severity: high
+description: A Slack bot, user, app or refresh token.
+keywords: ['xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-']
+token: true
+pattern: 'xox[abprs]-[A-Za-z0-9-]{10,}\b'
+examples:
+  match:
+    - text: 'SLACK_BOT_TOKEN=xo${}xb-1234567890-${rep:aB3:6}'
+      secret: 'xo${}xb-1234567890-${rep:aB3:6}'

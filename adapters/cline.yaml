@@ -1,0 +1,5 @@
+id: cline
+name: Cline / Roo
+homepage: https://github.com/cline/cline
+paths:
+  - ~/.cline/data/tasks
