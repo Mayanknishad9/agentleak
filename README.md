@@ -41,7 +41,7 @@ shasum -a 256 --ignore-missing -c checksums.txt      # macOS
 ```
 
 ```powershell
-(Get-FileHash .\agentleak_v0.3.2_windows_amd64.exe -Algorithm SHA256).Hash.ToLower()   # compare with checksums.txt
+(Get-FileHash .\agentleak_windows_amd64.exe -Algorithm SHA256).Hash.ToLower()   # compare with checksums.txt
 ```
 
 ## Quick start
