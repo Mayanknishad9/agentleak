@@ -78,6 +78,27 @@ What to do:
 
 Rotate the key with its provider first. Redacting a log removes the copy on disk; it doesn't revoke the key.
 
+## Claude Code plugin
+
+The plugin tells you when a secret lands in the log of the session you are in, right after the turn that saved it. Install agentleak 0.4.0 or later first, then run this inside Claude Code:
+
+```text
+/plugin install agentleak --marketplace Mayanknishad9/agentleak
+```
+
+On Claude Code before 2.1.275, run `/plugin marketplace add Mayanknishad9/agentleak` and then `/plugin install agentleak@agentleak`. Start a new session afterwards.
+
+```text
+Stop says: agentleak: 1 secret(s) saved in this session's log: GitHub token ghp_A1…A1b2.
+Rotate them, then close the session and run "agentleak fix".
+```
+
+- It runs on your machine, uses no model tokens and sends nothing anywhere. The warning is shown to you, not to Claude.
+- It warns once per secret, and again if you resume a session that still holds one.
+- It reads what each turn added to the log, not the whole log again.
+- It only warns. It doesn't stop Claude from reading a secret, and it doesn't redact anything.
+- If agentleak is missing or too old, you see an error when the session starts.
+
 ## Commands
 
 | Command | What it does |
@@ -88,6 +109,7 @@ Rotate the key with its provider first. Redacting a log removes the copy on disk
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
 | `agentleak sources` | Lists the folders it checks. |
 | `agentleak rules` | Lists the detection rules and their severity. |
+| `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
 
 `--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.

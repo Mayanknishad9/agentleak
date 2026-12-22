@@ -2,8 +2,6 @@ package main
 
 import (
 	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -59,8 +57,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, bytes int64) {
 			continue
 		}
 		err = ScanFile(file.Path, func(f Finding) {
-			sum := sha256.Sum256([]byte(f.Value))
-			key := hex.EncodeToString(sum[:])[:12]
+			key := fingerprint([]byte(f.Value))
 			l := byKey[key]
 			if l == nil {
 				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}

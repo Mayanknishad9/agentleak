@@ -1,0 +1,13 @@
+{
+  "name": "agentleak",
+  "version": "0.4.0",
+  "description": "Warns you when a secret is saved in your Claude Code session log",
+  "author": {
+    "name": "Mayank Nishad",
+    "url": "https://github.com/Mayanknishad9"
+  },
+  "homepage": "https://github.com/Mayanknishad9/agentleak",
+  "repository": "https://github.com/Mayanknishad9/agentleak",
+  "license": "Apache-2.0",
+  "keywords": ["security", "secrets", "secret-scanning"]
+}

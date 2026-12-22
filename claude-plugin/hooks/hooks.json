@@ -1,0 +1,20 @@
+{
+  "description": "SessionStart reports a missing or outdated agentleak. Stop checks what the last turn added to the session log; it always exits 0, because exit 2 would keep Claude working.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          { "type": "command", "command": "agentleak", "args": ["hook"], "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "agentleak hook; exit 0", "timeout": 60 }
+        ]
+      }
+    ]
+  }
+}

@@ -22,6 +22,7 @@ Usage:
   agentleak serve [--addr 127.0.0.1:7777] [--no-open]  local dashboard in the browser
   agentleak sources                            list the folders it checks
   agentleak rules                              list the detection rules
+  agentleak hook                               used by the Claude Code plugin
   agentleak version
 
 Exit status: 0 nothing found, 1 secrets found (scan), 2 error.
@@ -38,6 +39,9 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	if cmd == "hook" {
+		os.Exit(runHook(os.Stdin, os.Stdout, hookDir()))
+	}
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
 	asJSON := fl.Bool("json", false, "print JSON")
 	yes := fl.Bool("yes", false, "redact without asking")

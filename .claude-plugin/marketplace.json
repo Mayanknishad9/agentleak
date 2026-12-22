@@ -1,0 +1,15 @@
+{
+  "name": "agentleak",
+  "description": "Find and redact the secrets AI coding agents save in their session logs",
+  "owner": {
+    "name": "Mayank Nishad",
+    "url": "https://github.com/Mayanknishad9"
+  },
+  "plugins": [
+    {
+      "name": "agentleak",
+      "source": "./claude-plugin",
+      "description": "Warns you when a secret is saved in your Claude Code session log"
+    }
+  ]
+}
