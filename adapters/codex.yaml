@@ -6,5 +6,6 @@ paths:
   - ~/.codex/archived_sessions
   - ~/.codex/history.jsonl
   - ~/.codex/log
+  - ~/.codex/thread_history_*.sqlite
 skip:
   - auth.json

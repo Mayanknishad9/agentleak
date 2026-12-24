@@ -3,5 +3,6 @@ name: opencode
 homepage: https://github.com/sst/opencode
 paths:
   - ~/.local/share/opencode/storage
+  - ~/.local/share/opencode/opencode*.db
 skip:
   - auth.json

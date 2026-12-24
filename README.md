@@ -123,11 +123,11 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 | Agent | Folders |
 |---|---|
 | Claude Code | `~/.claude/projects`, `history.jsonl`, `paste-cache`, `file-history`, `shell-snapshots`, `todos`, `debug`, `plans` |
-| Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log` |
+| Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log`, and the chat database (`thread_history_*.sqlite`) |
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
 | Gemini CLI | `~/.gemini/tmp` |
 | Cline / Roo | `~/.cline/data/tasks` |
-| opencode | `~/.local/share/opencode/storage` |
+| opencode | `~/.local/share/opencode/storage`, and the chat database (`opencode*.db`) |
 | Aider | `~/.aider.chat.history.md` |
 | Cursor | `~/.cursor/projects`, and the chat databases (`state.vscdb`) in Cursor's `globalStorage` and `workspaceStorage` |
 
@@ -150,7 +150,8 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
-- Cursor's chat databases are scanned but not redacted: changing them while Cursor runs could damage your chats. `fix` lists them; delete those chats in Cursor. Cursor's plain-text transcripts are redacted like any other log.
+- Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
+- Codex's diagnostic database (`logs_*.sqlite`) is not scanned.
 - Don't publish a `--json` report. The fingerprint, length and first characters are enough to guess a short password; long random keys are safe.
 - Redacting from one finding rewrites the whole file, so other secrets in the same file are redacted too.
 

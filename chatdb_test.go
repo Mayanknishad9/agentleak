@@ -91,3 +91,40 @@ func TestCursorWorkspaceStorageOnlyDatabase(t *testing.T) {
 		t.Errorf("got %v, want only state.vscdb", files)
 	}
 }
+
+func TestAgentDatabases(t *testing.T) {
+	for _, tc := range []struct{ agent, path, setup string }{
+		{"Codex", ".codex/thread_history_1.sqlite",
+			`CREATE TABLE thread_items (item_json TEXT); INSERT INTO thread_items VALUES ('{"text":"` + fakeGitHub + `"}')`},
+		{"opencode", ".local/share/opencode/opencode.db",
+			`CREATE TABLE session_message (data TEXT); INSERT INTO session_message VALUES ('{"text":"` + fakeGitHub + `"}');
+			 CREATE TABLE credential (value TEXT); INSERT INTO credential VALUES ('` + fakeOpenAI + `')`},
+		{"opencode", ".local/share/opencode/opencode-local.db",
+			`CREATE TABLE part (data TEXT); INSERT INTO part VALUES ('{"text":"` + fakeGitHub + `"}')`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("APPDATA", filepath.Join(home, "none"))
+			path := filepath.Join(home, filepath.FromSlash(tc.path))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { db.Close() })
+			if _, err := db.Exec("PRAGMA journal_mode=WAL; " + tc.setup); err != nil {
+				t.Fatal(err)
+			}
+			leaks, _, _ := Scan(Discover(home, nil))
+			if len(leaks) != 1 || leaks[0].RuleID != "github-token" || leaks[0].Agents[0] != tc.agent {
+				t.Fatalf("got %d leaks, want only the GitHub token from %s", len(leaks), tc.agent)
+			}
+			if _, err := RedactFile(path); !errors.Is(err, errDatabase) {
+				t.Errorf("RedactFile = %v, want errDatabase", err)
+			}
+		})
+	}
+}
