@@ -18,6 +18,9 @@ type Rule struct {
 	Re       *regexp.Regexp
 	// Group is the submatch holding the secret itself; 0 means the whole match.
 	Group int
+	// Token rules match a key with a fixed prefix, so only the text around a
+	// keyword needs the regex.
+	Token bool
 }
 
 // Finding is one secret occurrence on one line.
@@ -39,7 +42,7 @@ func FindLine(line []byte) []Finding {
 		if !hasAny(line, r.Keywords) {
 			continue
 		}
-		for _, m := range r.Re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range r.find(line) {
 			s, e := m[2*r.Group], m[2*r.Group+1]
 			if s < 0 {
 				continue
@@ -52,6 +55,51 @@ func FindLine(line []byte) []Finding {
 		}
 	}
 	return dropOverlaps(out)
+}
+
+// find returns every match of the rule. One log line can hold megabytes of
+// base64 where a keyword such as AKIA appears by chance, so a token rule reads
+// a window around each keyword instead of the whole line.
+func (r *Rule) find(line []byte) [][]int {
+	if !r.Token {
+		return r.Re.FindAllSubmatchIndex(line, -1)
+	}
+	var at [][2]int // window start and end
+	for _, k := range r.Keywords {
+		for i := 0; ; {
+			j := bytes.Index(line[i:], []byte(k))
+			if j < 0 {
+				break
+			}
+			i += j + len(k)
+			end := min(i+512, len(line))
+			for end < len(line) && isTokenByte(line[end]) {
+				end++
+			}
+			at = append(at, [2]int{max(0, i-len(k)-64), end})
+		}
+	}
+	sort.Slice(at, func(i, j int) bool { return at[i][0] < at[j][0] })
+	var out [][]int
+	for i := 0; i < len(at); {
+		s, e := at[i][0], at[i][1]
+		for i++; i < len(at) && at[i][0] <= e; i++ {
+			e = max(e, at[i][1])
+		}
+		for _, m := range r.Re.FindAllSubmatchIndex(line[s:e], -1) {
+			for g := range m {
+				if m[g] >= 0 {
+					m[g] += s
+				}
+			}
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func isTokenByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
 }
 
 func hasAny(line []byte, kws []string) bool {

@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -185,4 +187,34 @@ func write(t *testing.T, dir, name, body string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// Reading a window around each keyword must find exactly what reading the
+// whole line finds.
+func TestFindMatchesWholeLine(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	const chars = `abcXYZ019+/=_-.:" \[;m`
+	pad := func() string {
+		b := make([]byte, rnd.Intn(700))
+		for i := range b {
+			b[i] = chars[rnd.Intn(len(chars))]
+		}
+		return string(b)
+	}
+	for i, d := range ruleDefs {
+		if !d.Token {
+			continue
+		}
+		for n := 0; n < 60; n++ {
+			line := pad()
+			for k := rnd.Intn(4); k >= 0; k-- {
+				line += d.Keywords[rnd.Intn(len(d.Keywords))] + pad()
+				line += expandExample(d.Examples.Match[rnd.Intn(len(d.Examples.Match))].Text) + pad()
+			}
+			got, want := rules[i].find([]byte(line)), rules[i].Re.FindAllSubmatchIndex([]byte(line), -1)
+			if !slices.EqualFunc(got, want, slices.Equal[[]int]) {
+				t.Fatalf("%s: windows found %v, whole line %v", d.ID, got, want)
+			}
+		}
+	}
 }
