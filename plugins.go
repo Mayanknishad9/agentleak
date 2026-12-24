@@ -144,7 +144,7 @@ func compileRule(d RuleFile) (Rule, error) {
 	if group > re.NumSubexp() {
 		return Rule{}, fmt.Errorf("secret_group %d but the pattern has only %d group(s)", d.SecretGroup, re.NumSubexp())
 	}
-	return Rule{ID: d.ID, Name: d.Name, Severity: d.Severity, Keywords: d.Keywords, Re: re, Group: group}, nil
+	return Rule{ID: d.ID, Name: d.Name, Severity: d.Severity, Keywords: d.Keywords, Re: re, Group: group, Token: d.Token}, nil
 }
 
 func loadAdapters(fsys fs.FS, dir string) ([]Adapter, error) {
