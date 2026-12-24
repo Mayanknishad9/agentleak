@@ -2,6 +2,25 @@
 
 Most contributions are one YAML file: a new **rule** (a secret type) or a new **adapter** (an agent's history folder). No Go needed.
 
+## Claim an issue
+
+Comment on an open [issue](https://github.com/Mayanknishad9/agentleak/issues) to claim it, and wait to be assigned before you start. If you can't finish, say so and someone else can take it.
+
+## Open a pull request
+
+1. Install Go 1.25 or newer. Fork the repo, clone your fork and create a branch.
+2. Make the change and run `go test ./...`.
+3. Commit with `git commit -s`, push to your fork and open a pull request against `master`.
+4. Put `Closes #N` in the description, with the number of your issue.
+
+Keep to one issue per pull request.
+
+**Winter of Code Social:** say in the pull request that you are taking part, so it gets the `wocs` and level labels before it is merged. Points depend on those labels.
+
+## AI use
+
+AI help is allowed. You must understand and test your change and be able to explain it in review. Say in the pull request that you used AI. Pull requests that nobody has tested or can explain will be closed.
+
 ## Add a rule
 
 1. Copy an existing file in [`rules/`](rules), for example `rules/npm-token.yaml`, to `rules/<your-id>.yaml`.
