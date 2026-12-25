@@ -60,6 +60,7 @@ func TestLoadRulesRejectsBadFiles(t *testing.T) {
 		{"valid", "x-key.yaml", good, ""},
 		{"file name differs from id", "other.yaml", good, "file name must be x-key.yaml"},
 		{"unknown field", "x-key.yaml", good + "colour: red\n", "field colour not found"},
+		{"dot_within without token", "x-key.yaml", strings.Replace(good, "token: true", "dot_within: 5", 1), "dot_within"},
 		{"bad severity", "x-key.yaml", strings.Replace(good, "high", "urgent", 1), "severity"},
 		{"no keywords", "x-key.yaml", strings.Replace(good, "keywords: [xk_]\n", "", 1), "keyword"},
 		{"bad regex", "x-key.yaml", strings.Replace(good, "[a-z]{10}", "[a-z{10}", 1), "pattern"},

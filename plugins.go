@@ -31,7 +31,10 @@ type RuleFile struct {
 	Token       bool   `yaml:"token"`
 	Pattern     string `yaml:"pattern"`
 	SecretGroup int    `yaml:"secret_group"`
-	Examples    struct {
+	// DotWithin is for short keywords that turn up by chance in base64: only
+	// read around one when a '.' follows this closely. Needs token.
+	DotWithin int `yaml:"dot_within"`
+	Examples  struct {
 		Match []struct {
 			Text   string `yaml:"text"`
 			Secret string `yaml:"secret"`
@@ -124,6 +127,8 @@ func compileRule(d RuleFile) (Rule, error) {
 		return Rule{}, fmt.Errorf("name is required")
 	case len(d.Keywords) == 0:
 		return Rule{}, fmt.Errorf("at least one keyword is required: it keeps scans fast")
+	case d.DotWithin != 0 && !d.Token:
+		return Rule{}, fmt.Errorf("dot_within needs token: true")
 	case d.Pattern == "":
 		return Rule{}, fmt.Errorf("pattern is required")
 	case len(d.Examples.Match) == 0:
@@ -144,7 +149,7 @@ func compileRule(d RuleFile) (Rule, error) {
 	if group > re.NumSubexp() {
 		return Rule{}, fmt.Errorf("secret_group %d but the pattern has only %d group(s)", d.SecretGroup, re.NumSubexp())
 	}
-	return Rule{ID: d.ID, Name: d.Name, Severity: d.Severity, Keywords: d.Keywords, Re: re, Group: group, Token: d.Token}, nil
+	return Rule{ID: d.ID, Name: d.Name, Severity: d.Severity, Keywords: d.Keywords, Re: re, Group: group, Token: d.Token, DotWithin: d.DotWithin}, nil
 }
 
 func loadAdapters(fsys fs.FS, dir string) ([]Adapter, error) {
