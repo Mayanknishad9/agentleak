@@ -133,7 +133,7 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`) are skipped: the agent needs them to run.
 
-**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, Hugging Face, npm, DigitalOcean and SendGrid tokens, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in `postgres://`, `mysql://`, `mongodb+srv://`, `redis://` and `amqp://` URLs.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, Hugging Face, npm, DigitalOcean and SendGrid tokens, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 

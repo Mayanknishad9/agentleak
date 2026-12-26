@@ -4,7 +4,7 @@ Most contributions are one YAML file: a new **rule** (a secret type) or a new **
 
 ## Claim an issue
 
-Comment on an open [issue](https://github.com/Mayanknishad9/agentleak/issues) to claim it, and wait to be assigned before you start. If you can't finish, say so and someone else can take it.
+Comment on an open [issue](https://github.com/Mayanknishad9/agentleak/issues) to claim it, and wait to be assigned before you start. Take one issue at a time: once your pull request is open, you can claim the next. If you can't finish, say so and someone else can take it.
 
 ## Open a pull request
 
