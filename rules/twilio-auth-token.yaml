@@ -1,0 +1,17 @@
+id: twilio-auth-token
+name: Twilio account auth token
+severity: critical
+description: A hex-form Twilio Auth Token exposed alongside an Account SID on the same log line. Reports the token only, not the public Account SID.
+keywords: ['TWILIO_AUTH_TOKEN', 'twilio_auth_token', 'authToken', 'auth_token']
+pattern: '(?i:AC)[0-9a-fA-F]{32}[^\r\n]{0,160}?(?i:twilio_auth_token|auth_token|authToken)["''\\]*\s*[:=]\s*["''\\]*([0-9a-fA-F]{32})(?:[^0-9a-fA-F]|$)'
+secret_group: 1
+examples:
+  match:
+    - text: '{"account_sid":"AC${}${rep:aB3c:8}","TWILIO_AUTH_TOKEN":"${rep:bC4d:8}"}'
+      secret: '${rep:bC4d:8}'
+    - text: 'TWILIO_ACCOUNT_SID=AC${}${rep:aB3c:8} TWILIO_AUTH_TOKEN=${rep:1dE9:8}'
+      secret: '${rep:1dE9:8}'
+  ignore:
+    - 'TWILIO_ACCOUNT_SID=AC${}${rep:aB3c:8}'
+    - '{"account_sid":"AC${}${rep:aB3c:8}","TWILIO_AUTH_TOKEN":"${rep:GH3i:8}"}'
+    - '{"account_sid":"AC${}${rep:aB3c:8}","TWILIO_AUTH_TOKEN":"${TWILIO_AUTH_TOKEN}"}'
