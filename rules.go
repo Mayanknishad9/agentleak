@@ -21,6 +21,8 @@ type Rule struct {
 	// Token rules match a key with a fixed prefix, so only the text around a
 	// keyword needs the regex.
 	Token bool
+	// DotWithin skips a keyword with no '.' in the next DotWithin bytes; 0 is off.
+	DotWithin int
 }
 
 // Finding is one secret occurrence on one line.
@@ -72,6 +74,9 @@ func (r *Rule) find(line []byte) [][]int {
 				break
 			}
 			i += j + len(k)
+			if r.DotWithin > 0 && bytes.IndexByte(line[i:min(i+r.DotWithin, len(line))], '.') < 0 {
+				continue
+			}
 			end := min(i+512, len(line))
 			for end < len(line) && isTokenByte(line[end]) {
 				end++

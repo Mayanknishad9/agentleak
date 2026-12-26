@@ -1,0 +1,23 @@
+id: discord-bot-token
+name: Discord bot token
+severity: high
+description: A Discord bot token, which gives full control of the bot.
+# The first part is a numeric user ID in base64, so it starts with one of these.
+keywords: ['MT', 'Mj', 'Mz', 'ND', 'NT', 'Nj', 'Nz', 'OD', 'OT']
+token: true
+# The first '.' is at most 25 characters after the keyword.
+dot_within: 26
+pattern: '(?:MT|Mj|Mz|ND|NT|Nj|Nz|OD|OT)[A-Za-z0-9_-]{21,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}'
+examples:
+  match:
+    - text: 'DISCORD_TOKEN=M${}T${rep:a1B:7}.G${rep:x:5}.${rep:aB3:9}'
+      secret: 'M${}T${rep:a1B:7}.G${rep:x:5}.${rep:aB3:9}'
+    - text: 'Authorization: Bot O${}D${rep:a1B2c:5}.G${rep:y:5}.${rep:a_B-:9}Zz'
+      secret: 'O${}D${rep:a1B2c:5}.G${rep:y:5}.${rep:a_B-:9}Zz'
+    - text: '{"output":"token:\nN${}z${rep:Qw3:8}.X${rep:k:5}.${rep:r7T:9}"}'
+      secret: 'N${}z${rep:Qw3:8}.X${rep:k:5}.${rep:r7T:9}'
+  ignore:
+    - 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.${rep:aB3:12}'
+    - 'DISCORD_TOKEN=your-bot-token-here'
+    - 'DISCORD_TOKEN=M${}T${rep:a1B:7}.G${rep:x:5}.${rep:aB3:8}'
+    - 'id=xyzM${}T${rep:a1B:7}.G${rep:x:5}.${rep:aB3:9}'

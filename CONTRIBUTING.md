@@ -33,6 +33,7 @@ AI help is allowed. You must understand and test your change and be able to expl
    | `severity` | `critical`, `high`, `medium` or `low` |
    | `keywords` | fixed strings that must appear on the line; they keep scans fast. Use the key's prefix |
    | `token` | `true` for a key with a fixed prefix: it must start at a word boundary or after a JSON escape like `\n` |
+   | `dot_within` | optional, with `token`: skip a keyword with no `.` in the next N characters. For short keywords that turn up in base64 |
    | `pattern` | Go [RE2](https://github.com/google/re2/wiki/Syntax) regex |
    | `secret_group` | capture group holding the secret, if the pattern also matches context (like `password` in a URL) |
    | `examples.match` | lines that must match, and the exact secret found |
