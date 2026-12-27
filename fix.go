@@ -30,6 +30,12 @@ func reportOnly(path string) error {
 // renames it over the original only after a complete, flushed write, so an
 // interrupted run never leaves a half-written transcript.
 func RedactFile(path string) (int, error) {
+	return RedactFileExcept(path, nil)
+}
+
+// RedactFileExcept is like RedactFile, leaving any finding whose fingerprint
+// is in ignored untouched even when the same file holds other secrets.
+func RedactFileExcept(path string, ignored map[string]bool) (int, error) {
 	if err := reportOnly(path); err != nil {
 		return 0, err
 	}
@@ -63,7 +69,7 @@ func RedactFile(path string) (int, error) {
 	}
 	for {
 		line, rerr := readRecord(r)
-		fs := FindLine(line)
+		fs := filterFindings(FindLine(line), ignored)
 		n += len(fs)
 		if _, err := w.Write(Redact(line, fs)); err != nil {
 			return fail(err)

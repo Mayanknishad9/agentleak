@@ -114,6 +114,7 @@ Rotate them, then close the session and run "agentleak fix".
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
+| `agentleak ignore` | Lists ignored fingerprints. Pass a fingerprint (with optional `--reason TEXT`) to ignore a reviewed finding, or `--remove FINGERPRINT` to stop ignoring it. |
 | `agentleak sources` | Lists the folders it checks. |
 | `agentleak rules` | Lists the detection rules and their severity. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
@@ -159,8 +160,8 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
 - Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - Codex's diagnostic database (`logs_*.sqlite`) is not scanned.
-- Don't publish a `--json` report. The fingerprint, length and first characters are enough to guess a short password; long random keys are safe.
-- Redacting from one finding rewrites the whole file, so other secrets in the same file are redacted too.
+- Don't publish a `--json` report or your `ignore.json` config file. The fingerprint (plus length and first characters in JSON reports) is enough to guess a short password offline; long random keys are safe. The ignore file only stores fingerprints, optional reasons and timestamps (never the secret or masked value) and is written with owner-only permissions.
+- Redacting from one finding rewrites the whole file, except that ignored findings are left untouched even when the same file holds a new secret.
 
 ## Contributing
 

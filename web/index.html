@@ -105,6 +105,12 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .confirm { border: 1px solid color-mix(in srgb, var(--crit) 40%, var(--line)); border-radius: var(--r-md); padding: 14px; background: var(--raised); }
 .confirm p { margin: 0 0 12px; }
 .confirm .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ignored-box { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); margin-bottom: 28px; }
+.ignored-box > summary { cursor: pointer; padding: 12px 20px; font-size: 13px; color: var(--muted); }
+.ignored-list { list-style: none; margin: 0; padding: 0 20px 14px; }
+.ignored-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px dashed var(--line); }
+.ignored-list li .meta { flex: 1; min-width: 0; }
 
 .empty { padding: 64px 24px; text-align: center; }
 .empty svg { width: 40px; height: 40px; color: var(--ok); margin-bottom: 10px; }
@@ -183,6 +189,7 @@ footer { border-top: 1px solid var(--line); padding: 18px 0 32px; font-size: 13p
       <div class="head" aria-hidden="true"><span>Severity</span><span>Secret</span><span>Agents</span><span>Copies</span><span>Last seen</span><span></span></div>
       <div id="rows"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
     </div>
+    <div id="ignored"></div>
   </section>
 </main>
 
@@ -246,7 +253,8 @@ function show(d) {
   $("f-files").textContent = d.scanned.toLocaleString();
   $("f-size").textContent = size(d.bytes);
   $("f-agents").textContent = agents.length;
-  $("status").textContent = `Scanned ${new Date(d.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${d.took_ms < 100 ? "under 0.1" : (d.took_ms / 1000).toFixed(1)} s`;
+  const hiddenNote = d.ignored ? ` · ${d.ignored} ignored` : "";
+  $("status").textContent = `Scanned ${new Date(d.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${d.took_ms < 100 ? "under 0.1" : (d.took_ms / 1000).toFixed(1)} s${hiddenNote}`;
   $("foot").textContent = `${d.rules} detection rules. Values are masked. The dashboard runs on this machine and sends nothing anywhere.`;
 
   const counts = Object.fromEntries(SEVS.map(s => [s, d.leaks.filter(l => l.severity === s).length]));
@@ -276,13 +284,31 @@ function render() {
     (!sevFilter.size || sevFilter.has(l.severity)) && (!agent || l.agents.includes(agent)) &&
     (!q || [l.name, l.rule, ...l.agents, ...l.files].join(" ").toLowerCase().includes(q)));
   rows.replaceChildren(...(list.length ? list.map(row) : [el("div", { class: "empty muted" }, "No finding matches this filter.")]));
+  renderIgnored();
+}
+
+function renderIgnored() {
+  const list = data.ignored_list || [];
+  const box = $("ignored");
+  if (!list.length) { box.replaceChildren(); return; }
+  const summary = data.ignored
+    ? `${plural(list.length, "ignored fingerprint")} (${data.ignored} hidden in this scan)`
+    : plural(list.length, "ignored fingerprint");
+  box.replaceChildren(el("details", { class: "ignored-box" },
+    el("summary", {}, summary),
+    el("ul", { class: "ignored-list" }, ...list.map(e => el("li", {},
+      el("div", { class: "meta" },
+        el("code", {}, e.fingerprint),
+        e.reason ? el("span", { class: "muted" }, " · " + e.reason) : ""),
+      el("button", { class: "btn", onclick: () => unignore(e.fingerprint) }, "Unignore"))))));
 }
 
 function row(l) {
   const files = l.files.length;
   const panel = el("div", { class: "actions" });
   const redactBtn = el("button", { class: "btn danger", onclick: () => askRedact(l, panel) }, `Redact from ${plural(files, "file")}`);
-  panel.append(redactBtn);
+  const ignoreBtn = el("button", { class: "btn", onclick: () => ignore(l) }, "Ignore");
+  panel.append(redactBtn, ignoreBtn);
   return el("details", { class: "row" },
     el("summary", {},
       el("span", { class: "sev " + l.severity }, el("i"), l.severity),
@@ -327,6 +353,20 @@ async function redact(l, go, cancel) {
     if (r.failed.length) msg += ` Failed: ${r.failed.join("; ")}`;
     show(r.scan); toast(msg, r.failed.length > 0);
   } catch (e) { toast(e.message, true); go.disabled = cancel.disabled = false; go.textContent = "Try again"; }
+}
+
+async function ignore(l) {
+  try {
+    const d = await api("/api/ignore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprint: l.fingerprint }) });
+    show(d); toast(`Ignored ${l.fingerprint}.`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function unignore(fp) {
+  try {
+    const d = await api("/api/unignore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprint: fp }) });
+    show(d); toast(`Removed ${fp} from ignore list.`);
+  } catch (e) { toast(e.message, true); }
 }
 
 $("rescan").onclick = () => load(true);

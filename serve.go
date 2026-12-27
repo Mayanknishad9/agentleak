@@ -25,6 +25,7 @@ var indexHTML []byte
 type server struct {
 	home, token, host string
 	extra             []string
+	ignoreFile        string
 
 	mu    sync.Mutex
 	last  *scanResult
@@ -32,13 +33,15 @@ type server struct {
 }
 
 type scanResult struct {
-	Leaks    []*Leak   `json:"leaks"`
-	Scanned  int       `json:"scanned"`
-	Bytes    int64     `json:"bytes"`
-	Agents   string    `json:"agents"`
-	TookMS   int64     `json:"took_ms"`
-	Finished time.Time `json:"finished"`
-	Rules    int       `json:"rules"`
+	Leaks       []*Leak        `json:"leaks"`
+	Ignored     int            `json:"ignored"`
+	IgnoredList []ignoredEntry `json:"ignored_list"`
+	Scanned     int            `json:"scanned"`
+	Bytes       int64          `json:"bytes"`
+	Agents      string         `json:"agents"`
+	TookMS      int64          `json:"took_ms"`
+	Finished    time.Time      `json:"finished"`
+	Rules       int            `json:"rules"`
 }
 
 func runServe(home string, extra []string, addr string, open bool) int {
@@ -70,7 +73,11 @@ func newServer(home string, extra []string, host string) *server {
 	if _, err := rand.Read(b); err != nil {
 		fatal(err)
 	}
-	return &server{home: home, extra: extra, host: host, token: hex.EncodeToString(b)}
+	p, err := ignorePath()
+	if err != nil {
+		fatal(err)
+	}
+	return &server{home: home, extra: extra, ignoreFile: p, host: host, token: hex.EncodeToString(b)}
 }
 
 func (s *server) routes() http.Handler {
@@ -82,6 +89,8 @@ func (s *server) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /api/scan", s.guard(s.handleScan))
 	mux.HandleFunc("POST /api/fix", s.guard(s.handleFix))
+	mux.HandleFunc("POST /api/ignore", s.guard(s.handleIgnore))
+	mux.HandleFunc("POST /api/unignore", s.guard(s.handleUnignore))
 	return s.checkHost(mux)
 }
 
@@ -110,8 +119,12 @@ func (s *server) guard(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *server) scan() *scanResult {
 	start := time.Now()
+	entries, _ := loadIgnored(s.ignoreFile)
+	if entries == nil {
+		entries = []ignoredEntry{}
+	}
 	files := Discover(s.home, s.extra)
-	leaks, scanned, size := Scan(files)
+	leaks, hidden, scanned, size := ScanFiltered(files, ignoredSet(entries))
 	byKey := map[string]*Leak{}
 	view := make([]*Leak, 0, len(leaks))
 	for _, l := range leaks {
@@ -124,7 +137,7 @@ func (s *server) scan() *scanResult {
 		view = append(view, &c)
 	}
 	s.byKey = byKey
-	s.last = &scanResult{Leaks: view, Scanned: scanned, Bytes: size, Agents: agentsOf(files),
+	s.last = &scanResult{Leaks: view, Ignored: hidden, IgnoredList: entries, Scanned: scanned, Bytes: size, Agents: agentsOf(files),
 		TookMS: time.Since(start).Milliseconds(), Finished: time.Now(), Rules: len(rules)}
 	return s.last
 }
@@ -176,13 +189,19 @@ func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
 		Failed   []string `json:"failed"`
 		Scan     any      `json:"scan"`
 	}{Skipped: []string{}, Failed: []string{}}
+	entries, err := loadIgnored(s.ignoreFile)
+	if err != nil {
+		http.Error(w, "can't read ignore list: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	ignored := ignoredSet(entries)
 	now := time.Now()
 	for f := range files {
 		if !req.Force && recentlyWritten(f, now) {
 			out.Skipped = append(out.Skipped, shortPath(s.home, f))
 			continue
 		}
-		n, err := RedactFile(f)
+		n, err := RedactFileExcept(f, ignored)
 		if err != nil {
 			out.Failed = append(out.Failed, shortPath(s.home, f)+": "+err.Error())
 			continue
@@ -191,6 +210,49 @@ func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Scan = s.scan()
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) handleIgnore(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Fingerprint string `json:"fingerprint"`
+		Reason      string `json:"reason"`
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		http.Error(w, `send {"fingerprint": "..."}`, http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := addIgnored(s.ignoreFile, req.Fingerprint, req.Reason, time.Now().UTC()); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.scan())
+}
+
+func (s *server) handleUnignore(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Fingerprint string `json:"fingerprint"`
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		http.Error(w, `send {"fingerprint": "..."}`, http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := removeIgnored(s.ignoreFile, req.Fingerprint); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.scan())
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
