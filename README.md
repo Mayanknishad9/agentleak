@@ -119,7 +119,9 @@ Rotate them, then close the session and run "agentleak fix".
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
 
-`--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
+`--agent ID` limits `scan`, `fix` and `serve` to specific agents by adapter id (for example `--agent codex`). Repeat it for more.
+
+`--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more. It continues to work alongside `--agent`.
 
 Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk, `2` error. `fix` returns `1` when it skipped a file.
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -40,9 +41,49 @@ func expandPath(home, p string) string {
 	return filepath.FromSlash(os.ExpandEnv(p))
 }
 
+// adapterIDs returns every known adapter id in sorted order.
+func adapterIDs() []string {
+	ids := make([]string, len(adapters))
+	for i, a := range adapters {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
+// validateAgents checks that every id matches a known adapter and returns them
+// as a set, or nil when no filter was given.
+func validateAgents(ids []string) (map[string]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	known := map[string]bool{}
+	for _, a := range adapters {
+		known[a.ID] = true
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		if !known[id] {
+			return nil, fmt.Errorf("unknown agent %q (valid: %s)", id, strings.Join(adapterIDs(), ", "))
+		}
+		want[id] = true
+	}
+	return want, nil
+}
+
 // Discover lists the text files under every source that exists. extra are
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
+	files, _ := DiscoverAgents(home, extra, nil)
+	return files
+}
+
+// DiscoverAgents is like Discover, limited to the adapter IDs in agentIDs when
+// non-empty. Extra --path entries are always included.
+func DiscoverAgents(home string, extra, agentIDs []string) ([]File, error) {
+	want, err := validateAgents(agentIDs)
+	if err != nil {
+		return nil, err
+	}
 	var out []File
 	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
@@ -78,6 +119,9 @@ func Discover(home string, extra []string) []File {
 		})
 	}
 	for _, a := range adapters {
+		if want != nil && !want[a.ID] {
+			continue
+		}
 		for _, raw := range a.Paths {
 			for _, expanded := range expandPaths(home, raw) {
 				for _, p := range matchPath(expanded) {
@@ -91,7 +135,7 @@ func Discover(home string, extra []string) []File {
 	for _, p := range extra {
 		add("custom", p, nil)
 	}
-	return out
+	return out, nil
 }
 
 // matchPath expands a "*" in the path. Other paths are returned as they are,

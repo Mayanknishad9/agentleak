@@ -17,9 +17,9 @@ var version = "dev"
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--path DIR]...      report leaked secrets (read-only)
-  agentleak fix  [--yes] [--force] [--path DIR]...  redact them in place
-  agentleak serve [--addr 127.0.0.1:7777] [--no-open]  local dashboard in the browser
+  agentleak scan [--json] [--agent ID]... [--path DIR]...  report leaked secrets (read-only)
+  agentleak fix  [--yes] [--force] [--agent ID]... [--path DIR]...  redact them in place
+  agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--agent ID]... [--path DIR]...  local dashboard in the browser
   agentleak sources                            list the folders it checks
   agentleak rules                              list the detection rules
   agentleak hook                               used by the Claude Code plugin
@@ -48,8 +48,9 @@ func main() {
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
 	addr := fl.String("addr", "127.0.0.1:7777", "dashboard address (loopback only)")
 	noOpen := fl.Bool("no-open", false, "don't open the browser")
-	var extra paths
+	var extra, onlyAgents paths
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
+	fl.Var(&onlyAgents, "agent", "check only this agent id (repeatable)")
 	fl.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	fl.Parse(args)
 
@@ -59,11 +60,11 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *asJSON))
+		os.Exit(runScan(home, extra, onlyAgents, *asJSON))
 	case "fix":
-		os.Exit(runFix(home, extra, *yes, *force))
+		os.Exit(runFix(home, extra, onlyAgents, *yes, *force))
 	case "serve":
-		os.Exit(runServe(home, extra, *addr, !*noOpen))
+		os.Exit(runServe(home, extra, onlyAgents, *addr, !*noOpen))
 	case "sources":
 		for _, a := range adapters {
 			for _, p := range a.Paths {
@@ -84,9 +85,13 @@ func main() {
 	}
 }
 
-func runScan(home string, extra []string, asJSON bool) int {
+func runScan(home string, extra, agentIDs []string, asJSON bool) int {
 	start := time.Now()
-	files := Discover(home, extra)
+	files, err := DiscoverAgents(home, extra, agentIDs)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "agentleak:", err)
+		return 2
+	}
 	leaks, scanned, size := Scan(files)
 	if asJSON {
 		for _, l := range leaks {
@@ -129,8 +134,12 @@ What to do:
      not a .env file in the project.`)
 }
 
-func runFix(home string, extra []string, yes, force bool) int {
-	files := Discover(home, extra)
+func runFix(home string, extra, agentIDs []string, yes, force bool) int {
+	files, err := DiscoverAgents(home, extra, agentIDs)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "agentleak:", err)
+		return 2
+	}
 	leaks, _, _ := Scan(files)
 	if len(leaks) == 0 {
 		fmt.Println("✓ Nothing to redact.")

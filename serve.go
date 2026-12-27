@@ -24,7 +24,7 @@ var indexHTML []byte
 // rebinding) cannot read findings or trigger a redaction.
 type server struct {
 	home, token, host string
-	extra             []string
+	extra, agentIDs   []string
 
 	mu    sync.Mutex
 	last  *scanResult
@@ -41,7 +41,10 @@ type scanResult struct {
 	Rules    int       `json:"rules"`
 }
 
-func runServe(home string, extra []string, addr string, open bool) int {
+func runServe(home string, extra, agentIDs []string, addr string, open bool) int {
+	if _, err := validateAgents(agentIDs); err != nil {
+		fatal(err)
+	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		fatal(err)
@@ -53,7 +56,7 @@ func runServe(home string, extra []string, addr string, open bool) int {
 	if err != nil {
 		fatal(err)
 	}
-	s := newServer(home, extra, ln.Addr().String())
+	s := newServer(home, extra, agentIDs, ln.Addr().String())
 	url := fmt.Sprintf("http://%s/#%s", s.host, s.token)
 	fmt.Printf("agentleak dashboard: %s\nOnly this machine can reach it. Press Ctrl+C to stop.\n", url)
 	if open {
@@ -65,12 +68,12 @@ func runServe(home string, extra []string, addr string, open bool) int {
 	return 0
 }
 
-func newServer(home string, extra []string, host string) *server {
+func newServer(home string, extra, agentIDs []string, host string) *server {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		fatal(err)
 	}
-	return &server{home: home, extra: extra, host: host, token: hex.EncodeToString(b)}
+	return &server{home: home, extra: extra, agentIDs: agentIDs, host: host, token: hex.EncodeToString(b)}
 }
 
 func (s *server) routes() http.Handler {
@@ -110,7 +113,7 @@ func (s *server) guard(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *server) scan() *scanResult {
 	start := time.Now()
-	files := Discover(s.home, s.extra)
+	files, _ := DiscoverAgents(s.home, s.extra, s.agentIDs)
 	leaks, scanned, size := Scan(files)
 	byKey := map[string]*Leak{}
 	view := make([]*Leak, 0, len(leaks))
