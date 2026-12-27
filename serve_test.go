@@ -17,7 +17,7 @@ func TestServeGuards(t *testing.T) {
 	log := filepath.Join(dir, "s.jsonl")
 	os.WriteFile(log, []byte(`{"output":"token=`+secret+`"}`+"\n"), 0o600)
 
-	s := newServer(home, nil, "127.0.0.1:7777")
+	s := newServer(home, nil, nil, "127.0.0.1:7777")
 	h := s.routes()
 	do := func(method, path, host, token, ctype, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
