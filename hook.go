@@ -31,6 +31,11 @@ type hookState struct {
 // that the session's logs gained since the last turn. It never returns 2,
 // because Claude Code treats that as "keep working".
 func runHook(in io.Reader, out io.Writer, dir string) int {
+	p, _ := ignorePath()
+	return runHookWithIgnore(in, out, dir, p)
+}
+
+func runHookWithIgnore(in io.Reader, out io.Writer, dir, ignoreFile string) int {
 	var h hookInput
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
 		fmt.Fprintln(os.Stderr, "agentleak: bad hook input:", err)
@@ -39,6 +44,11 @@ func runHook(in io.Reader, out io.Writer, dir string) int {
 	if h.Transcript == "" {
 		return 0
 	}
+	entries, err := loadIgnored(ignoreFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "agentleak: can't read ignore list:", err)
+	}
+	ignored := ignoredSet(entries)
 	// shortcut: one small state file per session is never deleted, clean up if they pile up.
 	statePath := filepath.Join(dir, fingerprint([]byte(h.Transcript))+".json")
 	if h.Event == "SessionStart" {
@@ -59,10 +69,12 @@ func runHook(in io.Reader, out io.Writer, dir string) int {
 	var found []string
 	for _, p := range sessionFiles(h.Transcript) {
 		next, err := scanFrom(p, st.Offsets[p], func(f Finding) {
-			if key := fingerprint([]byte(f.Value)); !st.Seen[key] {
-				st.Seen[key] = true
-				found = append(found, f.Rule.Name+" "+Mask(f.Value))
+			key := fingerprint([]byte(f.Value))
+			if ignored[key] || st.Seen[key] {
+				return
 			}
+			st.Seen[key] = true
+			found = append(found, f.Rule.Name+" "+Mask(f.Value))
 		})
 		if err == nil {
 			st.Offsets[p] = next

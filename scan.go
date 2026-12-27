@@ -54,7 +54,15 @@ func ScanFile(path string, fn func(f Finding)) error {
 
 // Scan checks every file and groups the findings by secret.
 func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
+	leaks, _, scanned, size = ScanFiltered(files, nil)
+	return leaks, scanned, size
+}
+
+// ScanFiltered is like Scan, omitting findings whose fingerprint is in ignored
+// and returning how many distinct ignored findings were hidden.
+func ScanFiltered(files []File, ignored map[string]bool) (leaks []*Leak, hidden int, scanned int, size int64) {
 	byKey := map[string]*Leak{}
+	hiddenKeys := map[string]bool{}
 	for _, file := range files {
 		info, err := os.Stat(file.Path)
 		if err != nil {
@@ -62,6 +70,10 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 		}
 		err = ScanFile(file.Path, func(f Finding) {
 			key := fingerprint([]byte(f.Value))
+			if ignored[key] {
+				hiddenKeys[key] = true
+				return
+			}
 			l := byKey[key]
 			if l == nil {
 				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}
@@ -88,7 +100,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 		}
 		return leaks[i].LastSeen.After(leaks[j].LastSeen)
 	})
-	return leaks, scanned, size
+	return leaks, len(hiddenKeys), scanned, size
 }
 
 func addOnce(xs []string, x string) []string {
