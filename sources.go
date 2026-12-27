@@ -94,6 +94,41 @@ func Discover(home string, extra []string) []File {
 	return out
 }
 
+// Source is one path checked by Discover and whether it exists on this machine.
+type Source struct {
+	Agent string
+	Path  string
+	Found bool
+}
+
+// Sources expands every adapter's paths the same way Discover does and reports
+// whether each one exists on this machine.
+func Sources(home string) []Source {
+	var out []Source
+	seen := map[string]bool{}
+	for _, a := range adapters {
+		for _, raw := range a.Paths {
+			for _, expanded := range expandPaths(home, raw) {
+				key := a.ID + "\x00" + expanded
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				matches := matchPath(expanded)
+				if len(matches) == 0 {
+					out = append(out, Source{Agent: a.Name, Path: expanded, Found: false})
+					continue
+				}
+				for _, p := range matches {
+					_, err := os.Stat(p)
+					out = append(out, Source{Agent: a.Name, Path: p, Found: err == nil})
+				}
+			}
+		}
+	}
+	return out
+}
+
 // matchPath expands a "*" in the path. Other paths are returned as they are,
 // so a home folder named "a[b]" is not read as a pattern.
 func matchPath(p string) []string {

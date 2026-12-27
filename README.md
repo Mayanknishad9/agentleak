@@ -114,7 +114,7 @@ Rotate them, then close the session and run "agentleak fix".
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
-| `agentleak sources` | Lists the folders it checks. |
+| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and marks each as `found` or `not found`. |
 | `agentleak rules` | Lists the detection rules and their severity. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |

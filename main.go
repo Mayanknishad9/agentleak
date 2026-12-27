@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -20,7 +21,7 @@ Usage:
   agentleak scan [--json] [--path DIR]...      report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open]  local dashboard in the browser
-  agentleak sources                            list the folders it checks
+  agentleak sources                            list the folders it checks and whether they exist
   agentleak rules                              list the detection rules
   agentleak hook                               used by the Claude Code plugin
   agentleak version
@@ -65,11 +66,7 @@ func main() {
 	case "serve":
 		os.Exit(runServe(home, extra, *addr, !*noOpen))
 	case "sources":
-		for _, a := range adapters {
-			for _, p := range a.Paths {
-				fmt.Printf("%-12s %s\n", a.Name, p)
-			}
-		}
+		printSources(os.Stdout, home)
 	case "rules":
 		for _, r := range ruleDefs {
 			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
@@ -216,6 +213,16 @@ func agentsOf(files []File) string {
 		parts[i] = fmt.Sprintf("%s (%d)", a, count[a])
 	}
 	return strings.Join(parts, ", ")
+}
+
+func printSources(w io.Writer, home string) {
+	for _, s := range Sources(home) {
+		status := "not found"
+		if s.Found {
+			status = "found"
+		}
+		fmt.Fprintf(w, "%-12s %-9s %s\n", s.Agent, status, s.Path)
+	}
 }
 
 func human(n int64) string {

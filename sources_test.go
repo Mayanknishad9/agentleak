@@ -1,0 +1,105 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSources(t *testing.T) {
+	home := t.TempDir()
+	present := filepath.Join(home, ".claude", "projects")
+	if err := os.MkdirAll(present, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(home, ".gemini", "tmp")
+
+	moved := t.TempDir()
+	movedProjects := filepath.Join(moved, "projects")
+	if err := os.MkdirAll(movedProjects, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", moved)
+
+	got := Sources(home)
+	find := func(agent, path string) (Source, bool) {
+		for _, s := range got {
+			if s.Agent == agent && s.Path == path {
+				return s, true
+			}
+		}
+		return Source{}, false
+	}
+
+	if s, ok := find("Claude Code", present); !ok || !s.Found {
+		t.Errorf("default Claude Code projects = %+v, ok=%v; want found", s, ok)
+	}
+	if s, ok := find("Claude Code", movedProjects); !ok || !s.Found {
+		t.Errorf("moved Claude Code projects = %+v, ok=%v; want found", s, ok)
+	}
+	if s, ok := find("Gemini CLI", missing); !ok || s.Found {
+		t.Errorf("missing Gemini CLI tmp = %+v, ok=%v; want not found", s, ok)
+	}
+
+	var buf bytes.Buffer
+	printSources(&buf, home)
+	out := buf.String()
+	for _, want := range []string{
+		"found     " + present,
+		"found     " + movedProjects,
+		"not found " + missing,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestSourcesDeduplicatesDefaultMovedDir(t *testing.T) {
+	home := t.TempDir()
+	defaultClaude := filepath.Join(home, ".claude")
+	projects := filepath.Join(defaultClaude, "projects")
+	if err := os.MkdirAll(projects, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", defaultClaude)
+
+	count := 0
+	for _, s := range Sources(home) {
+		if s.Agent == "Claude Code" && s.Path == projects {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("got %d entries for %s, want 1", count, projects)
+	}
+}
+
+func TestSourcesGlobAndCodexHome(t *testing.T) {
+	home := t.TempDir()
+	codexHome := t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
+
+	db := filepath.Join(codexHome, "thread_history_1.sqlite")
+	writeLog(t, db, "stub")
+
+	got := Sources(home)
+	var sawDefaultGlob, sawMatchedDB bool
+	wantDefaultGlob := filepath.Join(home, ".codex", "thread_history_*.sqlite")
+	for _, s := range got {
+		if s.Agent == "Codex" && s.Path == wantDefaultGlob && !s.Found {
+			sawDefaultGlob = true
+		}
+		if s.Agent == "Codex" && s.Path == db && s.Found {
+			sawMatchedDB = true
+		}
+	}
+	if !sawDefaultGlob {
+		t.Errorf("missing unmatched default glob entry %s", wantDefaultGlob)
+	}
+	if !sawMatchedDB {
+		t.Errorf("missing matched CODEX_HOME db entry %s", db)
+	}
+}
