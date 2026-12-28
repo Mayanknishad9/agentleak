@@ -1,0 +1,11 @@
+id: goose
+name: Goose
+homepage: https://github.com/block/goose
+paths:
+  - ~/.local/share/goose/sessions/sessions.db
+  - ~/.local/share/goose/sessions
+  - ~/.config/goose/history.txt
+  - ~/.local/state/goose/history.txt
+  - ~/.local/state/goose/logs
+skip:
+  - secrets.yaml
