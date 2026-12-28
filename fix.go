@@ -42,7 +42,11 @@ func RedactFile(path string) (int, error) {
 		in.Close()
 		return 0, err
 	}
-	r := bufio.NewReaderSize(in, 1<<20)
+	r, err := newLogReader(in, 0)
+	if err != nil {
+		in.Close()
+		return 0, err
+	}
 	if head, _ := r.Peek(8192); isBinary(head) {
 		in.Close()
 		return 0, nil
@@ -60,12 +64,19 @@ func RedactFile(path string) (int, error) {
 		os.Remove(tmp.Name())
 		return 0, err
 	}
-	n, err := redactRecords(r, w)
+	out, err := r.writer(w)
+	if err != nil {
+		return fail(err)
+	}
+	n, err := redactRecords(r.Reader, out)
 	if err != nil {
 		return fail(err)
 	}
 	if n == 0 {
 		return fail(nil)
+	}
+	if r.utf16 != nil && r.utf16.invalid {
+		return fail(errInvalidUTF16)
 	}
 	if err := w.Flush(); err != nil {
 		return fail(err)
@@ -91,7 +102,7 @@ func RedactFile(path string) (int, error) {
 // one record ahead so a token split over two adjacent records becomes one
 // replacement span. cursor is how many bytes of the pending record an earlier
 // replacement across the previous boundary already covered.
-func redactRecords(r *bufio.Reader, w *bufio.Writer) (int, error) {
+func redactRecords(r *bufio.Reader, w io.Writer) (int, error) {
 	var (
 		pending    []byte
 		own, ord   []Finding

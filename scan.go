@@ -31,7 +31,10 @@ func ScanFile(path string, fn func(f Finding)) error {
 		return err
 	}
 	defer fh.Close()
-	r := bufio.NewReaderSize(fh, 1<<20)
+	r, err := newLogReader(fh, 0)
+	if err != nil {
+		return err
+	}
 	if head, _ := r.Peek(8192); isBinary(head) {
 		if isChatDB(path) && bytes.HasPrefix(head, sqliteMagic) {
 			return scanChatDB(path, fn)
@@ -43,7 +46,7 @@ func ScanFile(path string, fn func(f Finding)) error {
 	hasPrev := false
 	cursor := 0
 	for {
-		line, err := readRecord(r)
+		line, err := readRecord(r.Reader)
 		lineOwn, lineOrd := recordFindings(line)
 		if !hasPrev {
 			prev, own, ord, hasPrev = line, lineOwn, lineOrd, true
