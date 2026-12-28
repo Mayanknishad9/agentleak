@@ -124,7 +124,9 @@ Rotate them, then close the session and run "agentleak fix".
 
 `--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
 
-Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk, `2` error. `fix` returns `1` when it skipped a file.
+`--wsl` makes `scan`, `fix`, `serve` and `sources` also start and check stopped WSL distributions. See [WSL](#wsl).
+
+Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk, `2` error or incomplete scan with nothing found. `fix` returns `1` when it skipped a file.
 
 ## What it checks
 
@@ -146,6 +148,18 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 **Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, OpenRouter and Linear API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, DigitalOcean and SendGrid tokens, Azure storage account keys, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
+
+## WSL
+
+On Windows, agentleak also checks the agents' folders in your WSL distributions, in `/root` and every folder in `/home`. The report shows where a file is, for example `Ubuntu-24.04:~/.claude/history.jsonl`. Without WSL, nothing changes.
+
+- Only running distributions are scanned. The report names the stopped ones; `--wsl` starts and scans them too.
+- Each distribution gets 60 seconds, including its start. After that the report says the scan is incomplete. Reading WSL files from Windows is slow, about 15 ms per file, so run agentleak inside the distribution if you have thousands of logs.
+- `fix` doesn't redact files in WSL, because replacing them from Windows would change their Linux owner and permissions. Run `agentleak fix` inside the distribution.
+- Windows reads the files as the distribution's default user. The report names the home folders that user can't open.
+- Windows can't follow Linux links. If an agent's folder is one, the report names it and says the scan is incomplete.
+- Chat databases are read without their newest chats while the agent has them in a `-wal` file. The report then says the scan is incomplete.
+- `CLAUDE_CONFIG_DIR` and `CODEX_HOME` set inside WSL are not seen from Windows. Use `--path`, or run agentleak inside the distribution.
 
 ## Safety
 

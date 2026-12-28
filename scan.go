@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -55,34 +56,68 @@ func ScanFile(path string, fn func(f Finding)) error {
 	}
 }
 
+// Report is the result of a scan.
+type Report struct {
+	Leaks      []*Leak
+	Files      []File
+	Scanned    int
+	Size       int64
+	Notes      []string // what was not scanned, and why
+	Incomplete bool     // logs that should have been read were not
+
+	byKey map[string]*Leak
+}
+
 // Scan checks every file and groups the findings by secret.
 func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
-	byKey := map[string]*Leak{}
+	r := scanFiles(files)
+	return r.sorted(), r.Scanned, r.Size
+}
+
+// scanAll scans the home folder, extra and the WSL distributions. Stopped
+// distributions are only scanned with withStopped, because that starts them.
+func scanAll(home string, extra []string, withStopped bool) *Report {
+	r := scanFiles(Discover(home, extra))
+	r.addWSL(withStopped)
+	r.Leaks = r.sorted()
+	return r
+}
+
+func scanFiles(files []File) *Report {
+	r := &Report{Files: files, byKey: map[string]*Leak{}}
 	for _, file := range files {
 		info, err := os.Stat(file.Path)
 		if err != nil {
 			continue
 		}
-		err = ScanFile(file.Path, func(f Finding) {
-			key := fingerprint([]byte(f.Value))
-			l := byKey[key]
-			if l == nil {
-				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}
-				byKey[key] = l
-			}
-			l.Count++
-			l.Agents = addOnce(l.Agents, file.Agent)
-			l.Files = addOnce(l.Files, file.Path)
-			if info.ModTime().After(l.LastSeen) {
-				l.LastSeen = info.ModTime()
-			}
-		})
+		err = ScanFile(file.Path, func(f Finding) { r.add(file, info.ModTime(), f) })
 		if err == nil {
-			scanned++
-			size += file.Size
+			r.Scanned++
+			r.Size += file.Size
 		}
 	}
-	for _, l := range byKey {
+	return r
+}
+
+func (r *Report) add(file File, modified time.Time, f Finding) {
+	key := fingerprint([]byte(f.Value))
+	l := r.byKey[key]
+	if l == nil {
+		l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}
+		r.byKey[key] = l
+	}
+	l.Count++
+	l.Agents = addOnce(l.Agents, file.Agent)
+	l.Files = addOnce(l.Files, file.Path)
+	if modified.After(l.LastSeen) {
+		l.LastSeen = modified
+	}
+}
+
+// sorted lists the leaks, the most severe and then the latest first.
+func (r *Report) sorted() []*Leak {
+	var leaks []*Leak
+	for _, l := range r.byKey {
 		leaks = append(leaks, l)
 	}
 	sort.Slice(leaks, func(i, j int) bool {
@@ -91,7 +126,7 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 		}
 		return leaks[i].LastSeen.After(leaks[j].LastSeen)
 	})
-	return leaks, scanned, size
+	return leaks
 }
 
 func addOnce(xs []string, x string) []string {
@@ -104,7 +139,14 @@ func addOnce(xs []string, x string) []string {
 }
 
 // shortPath shows a path relative to home, which is shorter and hides the username.
+// A file in WSL is shown as "Ubuntu:~/.claude/history.jsonl".
 func shortPath(home, p string) string {
+	if distro, rest := splitWSLPath(p); distro != "" {
+		if dir := strings.SplitN(rest, "/", 4); len(dir) > 2 && dir[1] == "home" {
+			rest = strings.Join(append([]string{"~"}, dir[3:]...), "/")
+		}
+		return distro + ":" + rest
+	}
 	if rel, err := filepath.Rel(home, p); err == nil {
 		return filepath.ToSlash(filepath.Join("~", rel))
 	}

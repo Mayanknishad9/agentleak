@@ -10,5 +10,6 @@ func TestMain(m *testing.M) {
 	for _, v := range []string{"APPDATA", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
 		os.Unsetenv(v)
 	}
+	listDistros = func() []wslDistro { return nil }
 	os.Exit(m.Run())
 }

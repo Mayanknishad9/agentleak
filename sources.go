@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -43,6 +44,12 @@ func expandPath(home, p string) string {
 // Discover lists the text files under every source that exists. extra are
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
+	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra, func(string) {})
+}
+
+// discover is Discover with its own way to expand an adapter's path. It calls
+// lost for every file or folder that exists but cannot be read.
+func discover(expand func(raw string) []string, extra []string, lost func(path string)) []File {
 	var out []File
 	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
@@ -57,6 +64,7 @@ func Discover(home string, extra []string) []File {
 		}
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
+				lost(p)
 				return nil // unreadable entries are skipped, not fatal
 			}
 			if d.IsDir() {
@@ -79,10 +87,12 @@ func Discover(home string, extra []string) []File {
 	}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			for _, expanded := range expandPaths(home, raw) {
+			for _, expanded := range expand(raw) {
 				for _, p := range matchPath(expanded) {
 					if _, err := os.Stat(p); err == nil {
 						add(a.Name, p, a.Skip)
+					} else if !errors.Is(err, fs.ErrNotExist) {
+						lost(p)
 					}
 				}
 			}
@@ -104,11 +114,15 @@ type Source struct {
 // Sources expands every adapter's paths the same way Discover does and reports
 // whether each one exists on this machine.
 func Sources(home string) []Source {
+	return sources(func(raw string) []string { return expandPaths(home, raw) })
+}
+
+func sources(expand func(raw string) []string) []Source {
 	var out []Source
 	seen := map[string]bool{}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			for _, expanded := range expandPaths(home, raw) {
+			for _, expanded := range expand(raw) {
 				key := a.ID + "\x00" + expanded
 				if seen[key] {
 					continue

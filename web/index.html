@@ -57,6 +57,7 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .summary h1 .count { color: var(--crit); }
 .summary h1.clean .count { color: var(--ok); }
 .summary p { margin: 0; max-width: 52ch; color: var(--muted); font-size: 16px; }
+.notes { list-style: none; margin: 14px 0 0; padding: 0; color: var(--muted); font-size: 14px; }
 .facts { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); }
 .facts div { padding: 16px 18px; border-left: 1px solid var(--line); }
 .facts div:first-child { border-left: 0; }
@@ -160,6 +161,7 @@ footer { border-top: 1px solid var(--line); padding: 18px 0 32px; font-size: 13p
     <div>
       <h1 id="headline">Reading your agent logs…</h1>
       <p id="lede">Looking through the history folders of every coding agent on this machine.</p>
+      <ul class="notes" id="notes"></ul>
     </div>
     <div class="facts" aria-label="Scan totals">
       <div><b class="num" id="f-files">–</b><small>files read</small></div>
@@ -238,11 +240,14 @@ function show(d) {
   const n = d.leaks.length;
   const agents = d.agents === "no agent folders" ? [] : d.agents.split(", ").map(a => a.replace(/ \(\d+\)$/, ""));
   const h = $("headline");
-  h.className = n ? "" : "clean";
-  h.replaceChildren(el("span", { class: "count num" }, n ? String(n) : "No"), n === 1 ? " secret in your agent logs" : " secrets in your agent logs");
+  h.className = n || d.incomplete ? "" : "clean";
+  if (!n && d.incomplete) h.replaceChildren("The scan is incomplete");
+  else h.replaceChildren(el("span", { class: "count num" }, n ? String(n) : "No"), n === 1 ? " secret in your agent logs" : " secrets in your agent logs");
   $("lede").textContent = n
     ? `Found in ${plural(new Set(d.leaks.flatMap(l => l.files)).size, "file")} written by ${agents.join(", ") || "your agents"}. Rotate each key with its provider first, then redact it here.`
+    : d.incomplete ? "Some logs could not be read. The files that were read hold no key agentleak knows."
     : agents.length ? `${agents.join(", ")} wrote ${plural(d.scanned, "file")}, and none of them hold a key agentleak knows.` : "No agent history folders on this machine yet.";
+  $("notes").replaceChildren(...d.notes.map(t => el("li", {}, t)));
   $("f-files").textContent = d.scanned.toLocaleString();
   $("f-size").textContent = size(d.bytes);
   $("f-agents").textContent = agents.length;
@@ -268,6 +273,7 @@ function render() {
   const q = $("q").value.toLowerCase(), agent = $("agent").value, rows = $("rows");
   if (!data.leaks.length) {
     $("table").querySelector(".head").hidden = true;
+    if (data.incomplete) { rows.replaceChildren(el("div", { class: "empty muted" }, "Not every log was read, so there may be secrets this scan missed.")); return; }
     rows.replaceChildren(el("div", { class: "empty" }, svg(CHECK), el("b", {}, "Nothing to rotate"), el("span", { class: "muted" }, "Scan again after your next long agent session.")));
     return;
   }
