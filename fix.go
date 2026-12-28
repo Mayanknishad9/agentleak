@@ -42,7 +42,11 @@ func RedactFile(path string) (int, error) {
 		in.Close()
 		return 0, err
 	}
-	r := bufio.NewReaderSize(in, 1<<20)
+	r, err := newLogReader(in, 0)
+	if err != nil {
+		in.Close()
+		return 0, err
+	}
 	if head, _ := r.Peek(8192); isBinary(head) {
 		in.Close()
 		return 0, nil
@@ -61,11 +65,15 @@ func RedactFile(path string) (int, error) {
 		os.Remove(tmp.Name())
 		return 0, err
 	}
+	out, err := r.writer(w)
+	if err != nil {
+		return fail(err)
+	}
 	for {
-		line, rerr := readRecord(r)
+		line, rerr := readRecord(r.Reader)
 		fs := FindLine(line)
 		n += len(fs)
-		if _, err := w.Write(Redact(line, fs)); err != nil {
+		if _, err := out.Write(Redact(line, fs)); err != nil {
 			return fail(err)
 		}
 		if errors.Is(rerr, io.EOF) {
@@ -77,6 +85,9 @@ func RedactFile(path string) (int, error) {
 	}
 	if n == 0 {
 		return fail(nil)
+	}
+	if r.utf16 != nil && r.utf16.invalid {
+		return fail(errInvalidUTF16)
 	}
 	if err := w.Flush(); err != nil {
 		return fail(err)

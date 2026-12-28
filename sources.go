@@ -140,6 +140,7 @@ func matchPath(p string) []string {
 }
 
 // isBinary reports a NUL byte in the first 8 KB: images, sqlite, archives.
+// UTF-16 text is full of them, so newLogReader decodes it first.
 func isBinary(head []byte) bool {
 	if len(head) > 8192 {
 		head = head[:8192]

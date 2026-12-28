@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -115,15 +114,16 @@ func scanFrom(path string, offset int64, fn func(Finding)) (int64, error) {
 	if info.Size() < offset {
 		offset = 0 // the file was rewritten
 	}
-	if _, err := fh.Seek(offset, io.SeekStart); err != nil {
+	r, err := newLogReader(fh, offset)
+	if err != nil {
 		return offset, err
 	}
-	r := bufio.NewReaderSize(fh, 1<<20)
 	if head, _ := r.Peek(8192); isBinary(head) {
 		return offset, nil
 	}
+	offset = r.start
 	for {
-		line, err := readRecord(r)
+		line, err := readRecord(r.Reader)
 		for _, f := range FindLine(line) {
 			fn(f)
 		}
@@ -133,7 +133,7 @@ func scanFrom(path string, offset int64, fn func(Finding)) (int64, error) {
 		if err != nil {
 			return offset, err
 		}
-		offset += int64(len(line))
+		offset += r.size(line)
 	}
 }
 
