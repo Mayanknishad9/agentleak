@@ -164,6 +164,7 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
 - Wrapped-token detection applies only to fixed-prefix token rules. It handles one newline separator, and only for records or adjacent pairs up to 64 KiB; larger records still get ordinary detection. A `\n` sequence is treated as an escaped newline even in plain text, not only inside JSON strings.
 - Chat databases are scanned line by line, so they do not get wrapped-token detection. Secrets inside base64 strings are not detected.
+- If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
 - Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - UTF-16 files without a byte order mark are taken for binary files and skipped.
