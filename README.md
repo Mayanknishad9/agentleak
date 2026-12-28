@@ -136,12 +136,13 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 | Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log`, and the chat database (`thread_history_*.sqlite`) |
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
 | Gemini CLI | `~/.gemini/tmp` |
+| Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
 | Cline / Roo | `~/.cline/data/tasks` |
 | opencode | `~/.local/share/opencode/storage`, and the chat database (`opencode*.db`) |
 | Aider | `~/.aider.chat.history.md` |
 | Cursor | `~/.cursor/projects`, and the chat databases (`state.vscdb`) in Cursor's `globalStorage` and `workspaceStorage` |
 
-The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`) are skipped: the agent needs them to run.
+The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`, `secrets.yaml`) are skipped: the agent needs them to run.
 
 **Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, OpenRouter and Linear API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, DigitalOcean and SendGrid tokens, Azure storage account keys, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
@@ -166,7 +167,7 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 - Chat databases are scanned line by line, so they do not get wrapped-token detection. Secrets inside base64 strings are not detected.
 - If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
-- Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
+- Chat databases (Cursor, Codex, opencode, Goose) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - UTF-16 files without a byte order mark are taken for binary files and skipped.
 - Codex's diagnostic database (`logs_*.sqlite`) is not scanned.
 - Don't publish a `--json` report. The fingerprint, length and first characters are enough to guess a short password; long random keys are safe.

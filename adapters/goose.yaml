@@ -7,5 +7,10 @@ paths:
   - ~/.config/goose/history.txt
   - ~/.local/state/goose/history.txt
   - ~/.local/state/goose/logs
+  - $APPDATA/Block/goose/data/sessions
+  - $APPDATA/Block/goose/data/history.txt
+  - $APPDATA/Block/goose/data/logs
+  - $APPDATA/Block/goose/logs
+  - ~/Library/Application Support/Goose/logs
 skip:
   - secrets.yaml
