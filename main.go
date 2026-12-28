@@ -18,7 +18,7 @@ var version = "dev"
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--path DIR]...      report leaked secrets (read-only)
+  agentleak scan [--json] [--maybe] [--path DIR]...  report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open]  local dashboard in the browser
   agentleak sources                            list the folders it checks and whether they exist
@@ -45,6 +45,7 @@ func main() {
 	}
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
 	asJSON := fl.Bool("json", false, "print JSON")
+	maybe := fl.Bool("maybe", false, "also list values that look like secrets but match no rule")
 	yes := fl.Bool("yes", false, "redact without asking")
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
 	addr := fl.String("addr", "127.0.0.1:7777", "dashboard address (loopback only)")
@@ -60,7 +61,7 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *asJSON))
+		os.Exit(runScan(home, extra, *asJSON, *maybe))
 	case "fix":
 		os.Exit(runFix(home, extra, *yes, *force))
 	case "serve":
@@ -81,24 +82,30 @@ func main() {
 	}
 }
 
-func runScan(home string, extra []string, asJSON bool) int {
+func runScan(home string, extra []string, asJSON, withMaybe bool) int {
+	showMaybe = withMaybe
 	start := time.Now()
 	files := Discover(home, extra)
-	leaks, scanned, size := Scan(files)
+	all, scanned, size := Scan(files)
+	leaks, maybe := splitMaybe(all)
 	if asJSON {
-		for _, l := range leaks {
+		all = append(leaks, maybe...)
+		for _, l := range all {
 			for i, f := range l.Files {
 				l.Files[i] = shortPath(home, f)
 			}
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		if leaks == nil {
-			leaks = []*Leak{}
+		if all == nil {
+			all = []*Leak{}
 		}
-		enc.Encode(leaks)
+		enc.Encode(all)
 	} else {
 		printReport(home, leaks, scanned, size, agentsOf(files), time.Since(start))
+		if withMaybe {
+			printMaybe(home, maybe)
+		}
 	}
 	if len(leaks) > 0 {
 		return 1
@@ -113,17 +120,31 @@ func printReport(home string, leaks []*Leak, scanned int, size int64, agents str
 		return
 	}
 	fmt.Printf("✗ %d secret(s) found in agent session logs\n\n", len(leaks))
-	for _, l := range leaks {
-		fmt.Printf("  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
-			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
-		fmt.Printf("  %-28s %s\n", "", shortPath(home, l.Files[0]))
-	}
+	printLeaks(home, leaks)
 	fmt.Println(`
 What to do:
   1. Rotate every key above: the logs may already be synced, backed up or shared.
   2. Run "agentleak fix" to redact them from the logs.
   3. Keep secrets out of the agent's reach: load them from a secret manager,
      not a .env file in the project.`)
+}
+
+func printMaybe(home string, maybe []*Leak) {
+	if len(maybe) == 0 {
+		fmt.Println("\nMaybe: nothing else looks like a secret.")
+		return
+	}
+	fmt.Printf("\nMaybe: %d value(s) look like a secret but match no rule. Check them by hand:\n\n", len(maybe))
+	printLeaks(home, maybe)
+	fmt.Println("\nThese don't change the exit status, and \"agentleak fix\" leaves them alone.")
+}
+
+func printLeaks(home string, leaks []*Leak) {
+	for _, l := range leaks {
+		fmt.Printf("  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
+			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
+		fmt.Printf("  %-28s %s\n", "", shortPath(home, l.Files[0]))
+	}
 }
 
 func runFix(home string, extra []string, yes, force bool) int {

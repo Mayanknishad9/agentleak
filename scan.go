@@ -64,10 +64,14 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 			continue
 		}
 		err = ScanFile(file.Path, func(f Finding) {
-			key := fingerprint([]byte(f.Value))
+			fp := fingerprint([]byte(f.Value))
+			key := fp
+			if f.Rule == &maybeRule {
+				key = "maybe:" + fp // a guess must not hide the same value found by a rule
+			}
 			l := byKey[key]
 			if l == nil {
-				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}
+				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: fp}
 				byKey[key] = l
 			}
 			l.Count++
