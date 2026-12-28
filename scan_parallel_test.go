@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -139,5 +140,39 @@ func TestScanPreservesPartialFindingsOnReadError(t *testing.T) {
 	}
 	if scanned != 1 {
 		t.Fatalf("expected scanned=1, got %d", scanned)
+	}
+}
+
+type failingAfterFirstRead struct {
+	firstChunk []byte
+	err        error
+	sent       bool
+}
+
+func (r *failingAfterFirstRead) Read(p []byte) (int, error) {
+	if !r.sent {
+		r.sent = true
+		n := copy(p, r.firstChunk)
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func TestScanReaderPreservesPartialFindingsOnMidFileError(t *testing.T) {
+	tok := "ghp_" + "M1n2B3v4C5x6Z7l8K9j0H1g2F3d4S5a6P7o8"
+	reader := &failingAfterFirstRead{
+		firstChunk: []byte("token=" + tok + "\n"),
+		err:        io.ErrUnexpectedEOF,
+	}
+
+	var findings []Finding
+	err := scanReader("mid-fail.log", reader, func(f Finding) {
+		findings = append(findings, f)
+	})
+	if err == nil {
+		t.Fatal("expected read error after partial read, got nil")
+	}
+	if len(findings) == 0 {
+		t.Fatal("expected finding before read error to be preserved")
 	}
 }
