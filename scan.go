@@ -33,18 +33,14 @@ func ScanFile(path string, fn func(f Finding)) error {
 		return err
 	}
 	defer fh.Close()
- perf/issue-34-concurrent-scan
-	return scanReader(path, fh, fn)
-}
-
-func scanReader(source string, raw io.Reader, fn func(f Finding)) error {
-	r := bufio.NewReaderSize(raw, 1<<20)
-
 	r, err := newLogReader(fh, 0)
 	if err != nil {
 		return err
 	}
- master
+	return scanReader(path, r.Reader, fn)
+}
+
+func scanReader(source string, r *bufio.Reader, fn func(f Finding)) error {
 	if head, _ := r.Peek(8192); isBinary(head) {
 		if isChatDB(source) && bytes.HasPrefix(head, sqliteMagic) {
 			return scanChatDB(source, fn)
@@ -56,7 +52,7 @@ func scanReader(source string, raw io.Reader, fn func(f Finding)) error {
 	hasPrev := false
 	cursor := 0
 	for {
-		line, err := readRecord(r.Reader)
+		line, err := readRecord(r)
 		lineOwn, lineOrd := recordFindings(line)
 		if !hasPrev {
 			prev, own, ord, hasPrev = line, lineOwn, lineOrd, true
@@ -156,14 +152,21 @@ func boundaryFindings(a, b []byte, ordinaryA, ordinaryB []Finding) []Finding {
 
 // Scan checks every file and groups the findings by secret.
 func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
- perf/issue-34-concurrent-scan
+	leaks, scanned, size, _ = ScanWithErrors(files)
+	return leaks, scanned, size
+}
+
+// ScanWithErrors checks every file, groups findings by secret, and returns any
+// files that could not be read in deterministic file-index order. Files deleted
+// between listing and reading are ignored.
+func ScanWithErrors(files []File) (leaks []*Leak, scanned int, size int64, readErrs []ReadError) {
 	type fileResult struct {
-		idx      int
 		file     File
 		modTime  time.Time
 		statOK   bool
+		statErr  error
 		findings []Finding
-		ok       bool
+		scanErr  error
 	}
 
 	workers := runtime.NumCPU()
@@ -192,17 +195,20 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 				}
 
 				var found []Finding
-				scanErr := ScanFile(f.Path, func(finding Finding) {
-					found = append(found, finding)
-				})
+				var scanErr error
+				if statOK {
+					scanErr = ScanFile(f.Path, func(finding Finding) {
+						found = append(found, finding)
+					})
+				}
 
 				results[idx] = fileResult{
-					idx:      idx,
 					file:     f,
 					modTime:  modTime,
 					statOK:   statOK,
+					statErr:  statErr,
 					findings: found,
-					ok:       statOK && scanErr == nil,
+					scanErr:  scanErr,
 				}
 			}
 		}()
@@ -216,36 +222,21 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 
 	byKey := map[string]*Leak{}
 	for _, res := range results {
-		if res.ok {
-			scanned++
-			size += res.file.Size
-	leaks, scanned, size, _ = ScanWithErrors(files)
-	return leaks, scanned, size
-}
-
-// ScanWithErrors checks every file, groups findings by secret, and returns any
-// files that could not be read. Files deleted between listing and reading are
-// ignored.
-func ScanWithErrors(files []File) (leaks []*Leak, scanned int, size int64, readErrs []ReadError) {
-	byKey := map[string]*Leak{}
-	for _, file := range files {
-		info, err := os.Stat(file.Path)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				readErrs = append(readErrs, ReadError{Path: file.Path, Err: err})
+		if !res.statOK {
+			if res.statErr != nil && !errors.Is(res.statErr, os.ErrNotExist) {
+				readErrs = append(readErrs, ReadError{Path: res.file.Path, Err: res.statErr})
 			}
 			continue
- master
 		}
-		for _, finding := range res.findings {
-			key := fingerprint([]byte(finding.Value))
+		for _, f := range res.findings {
+			key := fingerprint([]byte(f.Value))
 			l := byKey[key]
 			if l == nil {
 				l = &Leak{
-					RuleID:      finding.Rule.ID,
-					Name:        finding.Rule.Name,
-					Severity:    finding.Rule.Severity,
-					Masked:      Mask(finding.Value),
+					RuleID:      f.Rule.ID,
+					Name:        f.Rule.Name,
+					Severity:    f.Rule.Severity,
+					Masked:      Mask(f.Value),
 					Fingerprint: key,
 				}
 				byKey[key] = l
@@ -253,21 +244,18 @@ func ScanWithErrors(files []File) (leaks []*Leak, scanned int, size int64, readE
 			l.Count++
 			l.Agents = addOnce(l.Agents, res.file.Agent)
 			l.Files = addOnce(l.Files, res.file.Path)
-			if res.statOK && res.modTime.After(l.LastSeen) {
+			if res.modTime.After(l.LastSeen) {
 				l.LastSeen = res.modTime
 			}
- perf/issue-34-concurrent-scan
-
-		})
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				readErrs = append(readErrs, ReadError{Path: file.Path, Err: err})
+		}
+		if res.scanErr != nil {
+			if !errors.Is(res.scanErr, os.ErrNotExist) {
+				readErrs = append(readErrs, ReadError{Path: res.file.Path, Err: res.scanErr})
 			}
 			continue
- master
 		}
 		scanned++
-		size += file.Size
+		size += res.file.Size
 	}
 
 	for _, l := range byKey {

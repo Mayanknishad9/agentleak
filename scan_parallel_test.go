@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"io"
 	"os"
 	"path/filepath"
@@ -166,7 +167,7 @@ func TestScanReaderPreservesPartialFindingsOnMidFileError(t *testing.T) {
 	}
 
 	var findings []Finding
-	err := scanReader("mid-fail.log", reader, func(f Finding) {
+	err := scanReader("mid-fail.log", bufio.NewReader(reader), func(f Finding) {
 		findings = append(findings, f)
 	})
 	if err == nil {
