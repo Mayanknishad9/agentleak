@@ -56,7 +56,11 @@ func FindLine(line []byte) []Finding {
 			out = append(out, Finding{Rule: r, Value: v, Start: s, End: e})
 		}
 	}
-	return dropOverlaps(out)
+	out = dropOverlaps(out)
+	if showMaybe {
+		out = append(out, findMaybe(line, out)...)
+	}
+	return out
 }
 
 // find returns every match of the rule. One log line can hold megabytes of

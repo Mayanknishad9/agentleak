@@ -115,6 +115,7 @@ Rotate them, then close the session and run "agentleak fix".
 |---|---|
 | `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak scan --maybe` | Also lists values that look like a secret but match no rule, such as a long random string after `API_KEY=`. Expect some false alarms. They are listed apart, don't change the exit status, and `fix` leaves them alone. With `--json` they have the rule `maybe`. |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
 | `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and marks each as `found` or `not found`. |
@@ -159,7 +160,7 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 
 ## Limits
 
-- Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
+- Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low. `scan --maybe` lists long random values with a name like `token` or `password`, for you to check by hand.
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
 - Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - UTF-16 files without a byte order mark are taken for binary files and skipped.
