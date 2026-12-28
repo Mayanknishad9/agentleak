@@ -28,6 +28,10 @@ Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and other coding agents save
 
 agentleak scans those logs, shows which secrets leaked, where and when, and redacts them in place. The first run on the author's own machine found a real database password repeated 16 times in old Claude Code sessions.
 
+## Try it in your browser
+
+**[mayanknishad9.github.io/agentleak](https://mayanknishad9.github.io/agentleak/)** scans a log folder with nothing to install. The scanner runs inside the page and your files are not uploaded: load it, turn off your internet, and it still works. Install the command line version to redact what it finds and to check chat databases.
+
 ## Install
 
 | Platform | Command |

@@ -1,3 +1,5 @@
+//go:build !js
+
 // agentleak finds API keys, tokens and private keys that AI coding agents
 // saved in their local session logs, and redacts them.
 package main
