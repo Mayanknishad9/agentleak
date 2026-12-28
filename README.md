@@ -124,7 +124,7 @@ Rotate them, then close the session and run "agentleak fix".
 
 `--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
 
-Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk, `2` error. `fix` returns `1` when it skipped a file.
+Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk (including when some files could not be read, or when `fix` skipped a file), `2` error (including a missing `--path`, or unreadable files when no secrets were found).
 
 ## What it checks
 
@@ -145,11 +145,14 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 
 **Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI and Google API keys, Slack tokens and webhooks, Stripe live keys, OpenRouter and Linear API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, DigitalOcean and SendGrid tokens, Azure storage account keys, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
+**Line wraps.** `scan` also finds a fixed-prefix token split by one line wrap: a real LF or CRLF between two lines, or a JSON-escaped `\n` inside one line. A token that already matches is not joined to the next word. A wrapped token is redacted as one span, and a JSON line stays valid. Removing a real newline inside a token reduces the physical line count by one.
+
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
 ## Safety
 
 - `scan`, `sources`, `rules` and the dashboard's report are read-only.
+- Logs in UTF-8 and in UTF-16 with a byte order mark (what `>` writes in Windows PowerShell 5.1) are read, and `fix` keeps the encoding. It leaves a log with invalid UTF-16 alone and says so.
 - `fix` writes each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. Unchanged files are not touched. If an agent writes to a log while it is being redacted, `fix` leaves that log alone and says so.
 - Files written in the last 2 minutes are skipped, because a running agent may still be appending. Close the agent and run again, or pass `--force`.
 - Redacted values become `[REDACTED:github-token]` and similar. JSON transcripts stay valid, so agents can still open old sessions.
@@ -159,8 +162,12 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 ## Limits
 
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
+- Wrapped-token detection applies only to fixed-prefix token rules. It handles one newline separator, and only for records or adjacent pairs up to 64 KiB; larger records still get ordinary detection. A `\n` sequence is treated as an escaped newline even in plain text, not only inside JSON strings.
+- Chat databases are scanned line by line, so they do not get wrapped-token detection. Secrets inside base64 strings are not detected.
+- If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
 - Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
+- UTF-16 files without a byte order mark are taken for binary files and skipped.
 - Codex's diagnostic database (`logs_*.sqlite`) is not scanned.
 - Don't publish a `--json` report. The fingerprint, length and first characters are enough to guess a short password; long random keys are safe.
 - Redacting from one finding rewrites the whole file, so other secrets in the same file are redacted too.

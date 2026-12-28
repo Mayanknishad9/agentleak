@@ -34,6 +34,7 @@ type server struct {
 type scanResult struct {
 	Leaks    []*Leak   `json:"leaks"`
 	Scanned  int       `json:"scanned"`
+	Unread   int       `json:"unread"`
 	Bytes    int64     `json:"bytes"`
 	Agents   string    `json:"agents"`
 	TookMS   int64     `json:"took_ms"`
@@ -110,8 +111,8 @@ func (s *server) guard(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *server) scan() *scanResult {
 	start := time.Now()
-	files := Discover(s.home, s.extra)
-	leaks, scanned, size := Scan(files)
+	files, discErrs := DiscoverWithErrors(s.home, s.extra)
+	leaks, scanned, size, scanErrs := ScanWithErrors(files)
 	byKey := map[string]*Leak{}
 	view := make([]*Leak, 0, len(leaks))
 	for _, l := range leaks {
@@ -124,7 +125,8 @@ func (s *server) scan() *scanResult {
 		view = append(view, &c)
 	}
 	s.byKey = byKey
-	s.last = &scanResult{Leaks: view, Scanned: scanned, Bytes: size, Agents: agentsOf(files),
+	s.last = &scanResult{Leaks: view, Scanned: scanned, Unread: len(discErrs) + len(scanErrs),
+		Bytes: size, Agents: agentsOf(files),
 		TookMS: time.Since(start).Milliseconds(), Finished: time.Now(), Rules: len(rules)}
 	return s.last
 }

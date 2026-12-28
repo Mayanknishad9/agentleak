@@ -82,43 +82,65 @@ func main() {
 }
 
 func runScan(home string, extra []string, asJSON bool) int {
+	return runScanTo(home, extra, asJSON, os.Stdout, os.Stderr)
+}
+
+func runScanTo(home string, extra []string, asJSON bool, stdout, stderr io.Writer) int {
 	start := time.Now()
-	files := Discover(home, extra)
-	leaks, scanned, size := Scan(files)
+	files, discErrs := DiscoverWithErrors(home, extra)
+	leaks, scanned, size, scanErrs := ScanWithErrors(files)
+	readErrs := append(discErrs, scanErrs...)
+	printReadErrors(stderr, home, readErrs)
 	if asJSON {
 		for _, l := range leaks {
 			for i, f := range l.Files {
 				l.Files[i] = shortPath(home, f)
 			}
 		}
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if leaks == nil {
 			leaks = []*Leak{}
 		}
 		enc.Encode(leaks)
 	} else {
-		printReport(home, leaks, scanned, size, agentsOf(files), time.Since(start))
+		printReportTo(stdout, home, leaks, scanned, size, len(readErrs), agentsOf(files), time.Since(start))
 	}
 	if len(leaks) > 0 {
 		return 1
 	}
+	if len(readErrs) > 0 {
+		return 2
+	}
 	return 0
 }
 
-func printReport(home string, leaks []*Leak, scanned int, size int64, agents string, took time.Duration) {
-	fmt.Printf("Scanned %d files (%s) in %s\n%s\n\n", scanned, human(size), took.Round(100*time.Millisecond), agents)
+func printReadErrors(w io.Writer, home string, errs []ReadError) {
+	for _, e := range errs {
+		fmt.Fprintf(w, "agentleak: could not read %s: %v\n", shortPath(home, e.Path), e.Err)
+	}
+}
+
+func printReportTo(w io.Writer, home string, leaks []*Leak, scanned int, size int64, unread int, agents string, took time.Duration) {
+	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", scanned, human(size), took.Round(100*time.Millisecond), agents)
 	if len(leaks) == 0 {
-		fmt.Println("✓ No secrets found in agent session logs.")
+		if unread > 0 {
+			fmt.Fprintf(w, "! No secrets found in the files read, but %d file(s) could not be read (see stderr).\n", unread)
+			return
+		}
+		fmt.Fprintln(w, "✓ No secrets found in agent session logs.")
 		return
 	}
-	fmt.Printf("✗ %d secret(s) found in agent session logs\n\n", len(leaks))
+	fmt.Fprintf(w, "✗ %d secret(s) found in agent session logs\n\n", len(leaks))
 	for _, l := range leaks {
-		fmt.Printf("  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
+		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
-		fmt.Printf("  %-28s %s\n", "", shortPath(home, l.Files[0]))
+		fmt.Fprintf(w, "  %-28s %s\n", "", shortPath(home, l.Files[0]))
 	}
-	fmt.Println(`
+	if unread > 0 {
+		fmt.Fprintf(w, "\n! Warning: %d file(s) could not be read (see stderr).\n", unread)
+	}
+	fmt.Fprintln(w, `
 What to do:
   1. Rotate every key above: the logs may already be synced, backed up or shared.
   2. Run "agentleak fix" to redact them from the logs.
@@ -127,10 +149,20 @@ What to do:
 }
 
 func runFix(home string, extra []string, yes, force bool) int {
-	files := Discover(home, extra)
-	leaks, _, _ := Scan(files)
+	return runFixTo(home, extra, yes, force, os.Stdin, os.Stdout, os.Stderr)
+}
+
+func runFixTo(home string, extra []string, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	files, discErrs := DiscoverWithErrors(home, extra)
+	leaks, _, _, scanErrs := ScanWithErrors(files)
+	readErrs := append(discErrs, scanErrs...)
+	printReadErrors(stderr, home, readErrs)
 	if len(leaks) == 0 {
-		fmt.Println("✓ Nothing to redact.")
+		if len(readErrs) > 0 {
+			fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
+			return 2
+		}
+		fmt.Fprintln(stdout, "✓ Nothing to redact.")
 		return 0
 	}
 	targets, kept := map[string]bool{}, map[string]error{}
@@ -144,19 +176,19 @@ func runFix(home string, extra []string, yes, force bool) int {
 		}
 	}
 	for f, err := range kept {
-		fmt.Printf("Not redacted: %s: %v.\n", shortPath(home, f), err)
+		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), err)
 	}
 	if len(targets) == 0 {
 		return 1
 	}
-	fmt.Printf("Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
-	fmt.Println("The rest of each file is kept; the change cannot be undone.")
+	fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
+	fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
 	if !yes {
-		fmt.Print("Redact now? [y/N] ")
+		fmt.Fprint(stdout, "Redact now? [y/N] ")
 		var ans string
-		fmt.Scanln(&ans)
+		fmt.Fscanln(stdin, &ans)
 		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
-			fmt.Println("Nothing changed.")
+			fmt.Fprintln(stdout, "Nothing changed.")
 			return 0
 		}
 	}
@@ -169,28 +201,34 @@ func runFix(home string, extra []string, yes, force bool) int {
 	total, skipped, failed := 0, 0, 0
 	for _, f := range list {
 		if !force && recentlyWritten(f, now) {
-			fmt.Printf("  skipped (in use?) %s\n", shortPath(home, f))
+			fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
 			skipped++
 			continue
 		}
 		n, err := RedactFile(f)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
 			failed++
 			continue
 		}
 		total += n
 	}
-	fmt.Printf("✓ Redacted %d occurrence(s).", total)
+	fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
 	if skipped > 0 {
-		fmt.Printf(" Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+		fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
 	}
-	fmt.Println()
+	if len(readErrs) > 0 {
+		fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
+	}
+	fmt.Fprintln(stdout)
 	if failed > 0 {
 		return 2
 	}
 	if skipped+len(kept) > 0 {
 		return 1 // secrets are still on disk
+	}
+	if len(readErrs) > 0 {
+		return 2
 	}
 	return 0
 }
