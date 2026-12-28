@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -54,31 +56,91 @@ func ScanFile(path string, fn func(f Finding)) error {
 
 // Scan checks every file and groups the findings by secret.
 func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
+	type fileResult struct {
+		idx      int
+		file     File
+		modTime  time.Time
+		statOK   bool
+		findings []Finding
+		ok       bool
+	}
+
+	workers := runtime.NumCPU()
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 8 {
+		workers = 8
+	}
+
+	jobs := make(chan int)
+	results := make([]fileResult, len(files))
+
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				f := files[idx]
+				info, statErr := os.Stat(f.Path)
+				var modTime time.Time
+				statOK := statErr == nil
+				if statOK {
+					modTime = info.ModTime()
+				}
+
+				var found []Finding
+				scanErr := ScanFile(f.Path, func(finding Finding) {
+					found = append(found, finding)
+				})
+
+				results[idx] = fileResult{
+					idx:      idx,
+					file:     f,
+					modTime:  modTime,
+					statOK:   statOK,
+					findings: found,
+					ok:       statOK && scanErr == nil,
+				}
+			}
+		}()
+	}
+
+	for i := range files {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+
 	byKey := map[string]*Leak{}
-	for _, file := range files {
-		info, err := os.Stat(file.Path)
-		if err != nil {
-			continue
+	for _, res := range results {
+		if res.ok {
+			scanned++
+			size += res.file.Size
 		}
-		err = ScanFile(file.Path, func(f Finding) {
-			key := fingerprint([]byte(f.Value))
+		for _, finding := range res.findings {
+			key := fingerprint([]byte(finding.Value))
 			l := byKey[key]
 			if l == nil {
-				l = &Leak{RuleID: f.Rule.ID, Name: f.Rule.Name, Severity: f.Rule.Severity, Masked: Mask(f.Value), Fingerprint: key}
+				l = &Leak{
+					RuleID:      finding.Rule.ID,
+					Name:        finding.Rule.Name,
+					Severity:    finding.Rule.Severity,
+					Masked:      Mask(finding.Value),
+					Fingerprint: key,
+				}
 				byKey[key] = l
 			}
 			l.Count++
-			l.Agents = addOnce(l.Agents, file.Agent)
-			l.Files = addOnce(l.Files, file.Path)
-			if info.ModTime().After(l.LastSeen) {
-				l.LastSeen = info.ModTime()
+			l.Agents = addOnce(l.Agents, res.file.Agent)
+			l.Files = addOnce(l.Files, res.file.Path)
+			if res.statOK && res.modTime.After(l.LastSeen) {
+				l.LastSeen = res.modTime
 			}
-		})
-		if err == nil {
-			scanned++
-			size += file.Size
 		}
 	}
+
 	for _, l := range byKey {
 		leaks = append(leaks, l)
 	}
@@ -86,7 +148,13 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 		if si, sj := severities[leaks[i].Severity], severities[leaks[j].Severity]; si != sj {
 			return si < sj
 		}
-		return leaks[i].LastSeen.After(leaks[j].LastSeen)
+		if !leaks[i].LastSeen.Equal(leaks[j].LastSeen) {
+			return leaks[i].LastSeen.After(leaks[j].LastSeen)
+		}
+		if leaks[i].Fingerprint != leaks[j].Fingerprint {
+			return leaks[i].Fingerprint < leaks[j].Fingerprint
+		}
+		return leaks[i].RuleID < leaks[j].RuleID
 	})
 	return leaks, scanned, size
 }
