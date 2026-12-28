@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"unicode"
@@ -40,9 +41,10 @@ var placeholder = regexp.MustCompile(`(?i)example|xxxxxxxx|your[_-]|redacted|pla
 // FindLine returns the secrets on one line, in order, without overlaps.
 func FindLine(line []byte) []Finding {
 	var out []Finding
+	present := keywordsIn(line)
 	for i := range rules {
 		r := &rules[i]
-		if !hasAny(line, r.Keywords) {
+		if !present.any(r.Keywords) {
 			continue
 		}
 		for _, m := range r.find(line) {
@@ -86,6 +88,7 @@ func FindWrapped(data []byte) []Finding {
 func findWrapped(data []byte, seps [][2]int, ordinary []Finding) []Finding {
 	var out []Finding
 	tried := map[wrapWindow]int{}
+	present := keywordsIn(data)
 	// An intact keyword can only be wrapped at the end of the token-byte run
 	// around it. A keyword that the separator split is handled separately.
 	for i := range rules {
@@ -94,6 +97,9 @@ func findWrapped(data []byte, seps [][2]int, ordinary []Finding) []Finding {
 			continue
 		}
 		for _, kw := range r.Keywords {
+			if !present.any([]string{kw}) {
+				continue
+			}
 			kwb := []byte(kw)
 			allToken := true
 			for _, c := range kwb {
@@ -391,13 +397,57 @@ func isTokenByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
 }
 
-func hasAny(line []byte, kws []string) bool {
+// keywordSet holds the rule keywords that occur in a piece of text.
+type keywordSet []string
+
+func (s keywordSet) any(kws []string) bool {
 	for _, k := range kws {
-		if bytes.Contains(line, []byte(k)) {
+		if slices.Contains(s, k) {
 			return true
 		}
 	}
 	return false
+}
+
+// keywordTable finds every keyword in one pass over the text. first marks the
+// two bytes that a keyword can start with; byPair lists those keywords.
+type keywordTable struct {
+	first  [1 << 16]bool
+	byPair map[uint16][]string
+}
+
+var keywordIndex = sync.OnceValue(func() *keywordTable {
+	ix := &keywordTable{byPair: map[uint16][]string{}}
+	for _, r := range rules {
+		for _, k := range r.Keywords {
+			pair := uint16(k[0])<<8 | uint16(k[1])
+			ix.first[pair] = true
+			if !slices.Contains(ix.byPair[pair], k) {
+				ix.byPair[pair] = append(ix.byPair[pair], k)
+			}
+		}
+	}
+	return ix
+})
+
+func keywordsIn(text []byte) (found keywordSet) {
+	ix := keywordIndex()
+	if len(text) == 0 {
+		return nil
+	}
+	pair := uint16(text[0])
+	for i, c := range text[1:] {
+		pair = pair<<8 | uint16(c)
+		if !ix.first[pair] {
+			continue
+		}
+		for _, k := range ix.byPair[pair] {
+			if !slices.Contains(found, k) && bytes.HasPrefix(text[i:], []byte(k)) {
+				found = append(found, k)
+			}
+		}
+	}
+	return found
 }
 
 // dropOverlaps keeps the earliest, then longest, finding where two overlap,

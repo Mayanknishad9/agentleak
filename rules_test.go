@@ -602,3 +602,25 @@ func TestFindMatchesWholeLine(t *testing.T) {
 		}
 	}
 }
+
+func TestKeywordsInMatchesPlainSearch(t *testing.T) {
+	var all []string
+	for _, r := range rules {
+		all = append(all, r.Keywords...)
+	}
+	rnd := rand.New(rand.NewSource(1))
+	for n := 0; n < 20000; n++ {
+		var text string
+		for i := rnd.Intn(6); i > 0; i-- {
+			k := all[rnd.Intn(len(all))]
+			from := rnd.Intn(2) * rnd.Intn(len(k)) // whole keywords and cut ones, also next to each other
+			text += k[from:] + "x "[:rnd.Intn(3)]
+		}
+		present := keywordsIn([]byte(text))
+		for _, k := range all {
+			if got, want := present.any([]string{k}), strings.Contains(text, k); got != want {
+				t.Fatalf("keyword %q in %q: got %v, want %v", k, text, got, want)
+			}
+		}
+	}
+}

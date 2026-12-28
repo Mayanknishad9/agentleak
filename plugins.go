@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -127,6 +128,8 @@ func compileRule(d RuleFile) (Rule, error) {
 		return Rule{}, fmt.Errorf("name is required")
 	case len(d.Keywords) == 0:
 		return Rule{}, fmt.Errorf("at least one keyword is required: it keeps scans fast")
+	case slices.ContainsFunc(d.Keywords, func(k string) bool { return len(k) < 2 }):
+		return Rule{}, fmt.Errorf("a keyword needs at least 2 characters")
 	case d.DotWithin != 0 && !d.Token:
 		return Rule{}, fmt.Errorf("dot_within needs token: true")
 	case d.Pattern == "":
