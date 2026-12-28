@@ -122,18 +122,62 @@ func scanFrom(path string, offset int64, fn func(Finding)) (int64, error) {
 	if head, _ := r.Peek(8192); isBinary(head) {
 		return offset, nil
 	}
+	start, pos := offset, offset
+	var prev []byte
+	var own, ord []Finding
+	cursor := 0
+	hasPrev := false
+	// Keep the last record, and the one before an incomplete last record, so
+	// the next run can pair it with bytes appended later. This scans at most
+	// two records again.
+	var lastStart, beforeLastStart int64
+	var haveLast, lastComplete bool
+	mark := func(recStart int64, complete bool) {
+		if haveLast {
+			beforeLastStart = lastStart
+		} else {
+			beforeLastStart = recStart
+		}
+		lastStart, haveLast, lastComplete = recStart, true, complete
+	}
+	commit := func() int64 {
+		switch {
+		case !haveLast:
+			return start
+		case lastComplete:
+			return lastStart
+		default:
+			return beforeLastStart
+		}
+	}
 	for {
+		recStart := pos
 		line, err := readRecord(r)
-		for _, f := range FindLine(line) {
-			fn(f)
+		pos += int64(len(line))
+		lineOwn, lineOrd := recordFindings(line)
+		if !hasPrev {
+			prev, own, ord, hasPrev = line, lineOwn, lineOrd, true
+		} else {
+			kept, skip := planRecord(prev, own, boundaryFindings(prev, line, ord, lineOrd), cursor)
+			for _, f := range kept {
+				fn(f)
+			}
+			prev, own, ord, cursor = line, lineOwn, lineOrd, skip
 		}
 		if errors.Is(err, io.EOF) {
-			return offset, nil
+			if len(line) > 0 {
+				mark(recStart, false)
+				kept, _ := planRecord(prev, own, nil, cursor)
+				for _, f := range kept {
+					fn(f)
+				}
+			}
+			return commit(), nil
 		}
 		if err != nil {
-			return offset, err
+			return start, err
 		}
-		offset += int64(len(line))
+		mark(recStart, true)
 	}
 }
 
