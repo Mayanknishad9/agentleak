@@ -240,13 +240,15 @@ function show(d) {
   const h = $("headline");
   h.className = n ? "" : "clean";
   h.replaceChildren(el("span", { class: "count num" }, n ? String(n) : "No"), n === 1 ? " secret in your agent logs" : " secrets in your agent logs");
-  $("lede").textContent = n
+  const unread = d.unread || 0;
+  const unreadNote = unread ? ` ${plural(unread, "file")} could not be read.` : "";
+  $("lede").textContent = (n
     ? `Found in ${plural(new Set(d.leaks.flatMap(l => l.files)).size, "file")} written by ${agents.join(", ") || "your agents"}. Rotate each key with its provider first, then redact it here.`
-    : agents.length ? `${agents.join(", ")} wrote ${plural(d.scanned, "file")}, and none of them hold a key agentleak knows.` : "No agent history folders on this machine yet.";
+    : agents.length ? `${agents.join(", ")} wrote ${plural(d.scanned, "file")}, and none of them hold a key agentleak knows.` : "No agent history folders on this machine yet.") + unreadNote;
   $("f-files").textContent = d.scanned.toLocaleString();
   $("f-size").textContent = size(d.bytes);
   $("f-agents").textContent = agents.length;
-  $("status").textContent = `Scanned ${new Date(d.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${d.took_ms < 100 ? "under 0.1" : (d.took_ms / 1000).toFixed(1)} s`;
+  $("status").textContent = `Scanned ${new Date(d.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${d.took_ms < 100 ? "under 0.1" : (d.took_ms / 1000).toFixed(1)} s${unread ? ` · ${plural(unread, "file")} not read` : ""}`;
   $("foot").textContent = `${d.rules} detection rules. Values are masked. The dashboard runs on this machine and sends nothing anywhere.`;
 
   const counts = Object.fromEntries(SEVS.map(s => [s, d.leaks.filter(l => l.severity === s).length]));

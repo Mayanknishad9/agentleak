@@ -124,7 +124,7 @@ Rotate them, then close the session and run "agentleak fix".
 
 `--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
 
-Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk, `2` error. `fix` returns `1` when it skipped a file.
+Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk (including when some files could not be read, or when `fix` skipped a file), `2` error (including a missing `--path`, or unreadable files when no secrets were found).
 
 ## What it checks
 

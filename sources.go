@@ -15,6 +15,12 @@ type File struct {
 	Size  int64
 }
 
+// ReadError records a file or folder that could not be read.
+type ReadError struct {
+	Path string
+	Err  error
+}
+
 // skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
@@ -43,7 +49,16 @@ func expandPath(home, p string) string {
 // Discover lists the text files under every source that exists. extra are
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
+	files, _ := DiscoverWithErrors(home, extra)
+	return files
+}
+
+// DiscoverWithErrors lists the text files under every source that exists and
+// reports paths that could not be read (including missing --path entries).
+// Missing adapter folders and files deleted mid-walk are not errors.
+func DiscoverWithErrors(home string, extra []string) ([]File, []ReadError) {
 	var out []File
+	var readErrs []ReadError
 	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
 		// WalkDir does not follow a link at its root, and a moved log folder is often one.
@@ -57,7 +72,10 @@ func Discover(home string, extra []string) []File {
 		}
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return nil // unreadable entries are skipped, not fatal
+				if !os.IsNotExist(err) {
+					readErrs = append(readErrs, ReadError{Path: p, Err: err})
+				}
+				return nil
 			}
 			if d.IsDir() {
 				if d.Name() == "node_modules" || d.Name() == ".git" {
@@ -69,7 +87,13 @@ func Discover(home string, extra []string) []File {
 				return nil
 			}
 			info, err := d.Info()
-			if err != nil || info.Size() == 0 || seen[p] {
+			if err != nil {
+				if !os.IsNotExist(err) {
+					readErrs = append(readErrs, ReadError{Path: p, Err: err})
+				}
+				return nil
+			}
+			if info.Size() == 0 || seen[p] {
 				return nil
 			}
 			seen[p] = true
@@ -81,17 +105,24 @@ func Discover(home string, extra []string) []File {
 		for _, raw := range a.Paths {
 			for _, expanded := range expandPaths(home, raw) {
 				for _, p := range matchPath(expanded) {
-					if _, err := os.Stat(p); err == nil {
+					_, err := os.Stat(p)
+					if err == nil {
 						add(a.Name, p, a.Skip)
+					} else if !os.IsNotExist(err) {
+						readErrs = append(readErrs, ReadError{Path: p, Err: err})
 					}
 				}
 			}
 		}
 	}
 	for _, p := range extra {
+		if _, err := os.Stat(p); err != nil {
+			readErrs = append(readErrs, ReadError{Path: p, Err: err})
+			continue
+		}
 		add("custom", p, nil)
 	}
-	return out
+	return out, readErrs
 }
 
 // Source is one path checked by Discover and whether it exists on this machine.
