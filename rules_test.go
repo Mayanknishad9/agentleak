@@ -19,6 +19,7 @@ var (
 	fakeAWS       = "AK" + "IA" + "QWERTYUIOPASDFGH" // 16 chars after the prefix
 	fakeAnthropic = "sk-" + "ant-api03-" + rep("Zx9_", 10)
 	fakeOpenAI    = "sk-" + "proj-" + rep("Ab3d", 12)
+	fakeXai       = "xa" + "i-" + rep("Ab3d", 20)
 	fakeGoogle    = "AI" + "za" + rep("Sy7Q", 8) + "abc" // 35 chars after the prefix
 	fakeSlack     = "xo" + "xb-" + "1234567890-" + rep("aB3", 6)
 	fakeStripe    = "sk" + "_live_" + rep("4eC3", 6)
@@ -37,6 +38,7 @@ func TestFindLine(t *testing.T) {
 		{"aws key id", `export AWS_ACCESS_KEY_ID=` + fakeAWS, "aws-access-key", fakeAWS},
 		{"anthropic key", `ANTHROPIC_API_KEY=` + fakeAnthropic, "anthropic-key", fakeAnthropic},
 		{"openai project key", `"OPENAI_API_KEY": "` + fakeOpenAI + `"`, "openai-key", fakeOpenAI},
+		{"xai api key", `XAI_API_KEY=` + fakeXai, "xai-key", fakeXai},
 		{"google api key", `key=` + fakeGoogle + `&q=1`, "google-api-key", fakeGoogle},
 		{"slack bot token", fakeSlack, "slack-token", fakeSlack},
 		{"stripe live key", `sk=` + fakeStripe, "stripe-key", fakeStripe},
