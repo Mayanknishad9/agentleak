@@ -1,0 +1,10 @@
+id: continue
+name: Continue
+homepage: https://github.com/continuedev/continue
+paths:
+  - ~/.continue/sessions
+  - ~/.continue/logs
+  - ~/.continue/dev_data
+  - ~/.continue/input_history.json
+skip:
+  - auth.json
