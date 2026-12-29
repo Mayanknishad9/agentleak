@@ -1,0 +1,18 @@
+id: docker-hub-token
+name: Docker Hub access token
+severity: high
+description: A Docker Hub personal or organization access token.
+keywords: ['dckr_pat_', 'dckr_oat_']
+token: true
+pattern: 'dckr_(?:pat|oat)_[A-Za-z0-9_-]{27,}'
+examples:
+  match:
+    - text: 'DOCKERHUB_TOKEN=dckr${}_pat_${rep:aB3dE-_9:3}aB3'
+      secret: 'dckr${}_pat_${rep:aB3dE-_9:3}aB3'
+    - text: 'DOCKERHUB_TOKEN=dckr${}_oat_${rep:Zx9_-aB3:4}'
+      secret: 'dckr${}_oat_${rep:Zx9_-aB3:4}'
+  ignore:
+    - 'DOCKERHUB_TOKEN=dckr_pat_your-token-here'
+    - 'docs: dckr_pat_<token>'
+    - 'dckr${}_pat_${rep:aB3dE-_9:3}'
+    - 'xdckr${}_pat_${rep:aB3dE-_9:3}aB3'

@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -39,6 +41,10 @@ var chatDBs = map[string][]string{
 		`SELECT data FROM session_part`,
 		`SELECT payload FROM session_inbox`,
 		`SELECT output FROM job`,
+	},
+	"sessions.db": { // Goose
+		`SELECT content_json FROM messages`,
+		`SELECT content_json FROM thread_messages`,
 	},
 }
 

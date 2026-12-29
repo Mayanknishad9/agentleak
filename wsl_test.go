@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -132,7 +133,7 @@ func fakeWSL(t *testing.T, distros ...wslDistro) map[string]string {
 
 func reportText(home string, r *Report) string {
 	var buf bytes.Buffer
-	printReport(&buf, home, r, 0)
+	printReportTo(&buf, home, r, 0)
 	return buf.String()
 }
 
@@ -143,7 +144,7 @@ func TestScanWSL(t *testing.T) {
 	home := t.TempDir()
 
 	r := scanAll(home, nil, false)
-	if len(r.Leaks) != 1 || !reflect.DeepEqual(r.Leaks[0].Files, []string{up}) || r.Scanned != 1 || r.Incomplete {
+	if len(r.Leaks) != 1 || !reflect.DeepEqual(r.Leaks[0].Files, []string{up}) || r.Scanned != 1 || r.ReadErrs != nil {
 		t.Errorf("got %+v, want only the secret in the running distribution", r)
 	}
 	if out := reportText(home, r); !strings.Contains(out, "Down is stopped and was not scanned. Use --wsl") {
@@ -166,24 +167,48 @@ func TestScanWSLLimit(t *testing.T) {
 	writeLog(t, filepath.Join(homes["Slow"], ".claude", "history.jsonl"), "nothing here")
 	wslLimit = 0
 	home := t.TempDir()
-	r := scanAll(home, nil, false)
-	out := reportText(home, r)
-	if !r.Incomplete || !strings.Contains(out, "Slow: the scan is incomplete") || strings.Contains(out, "No secrets found") {
-		t.Errorf("incomplete = %v, report:\n%s", r.Incomplete, out)
-	}
-	if code := runScan(home, nil, false, true); code != 2 {
+	var out, errOut bytes.Buffer
+	if code := runScanTo(home, nil, false, false, &out, &errOut); code != 2 {
 		t.Errorf("scan exit = %d, want 2", code)
 	}
-	if code := runFix(home, nil, false, true, true); code != 2 {
+	if !strings.Contains(out.String(), "The scan is incomplete") || strings.Contains(out.String(), "No secrets found") {
+		t.Errorf("report:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "reached the limit") {
+		t.Errorf("the reason is missing on stderr: %q", errOut.String())
+	}
+	if code := runFixTo(home, nil, false, true, true, strings.NewReader(""), &out, &errOut); code != 2 {
 		t.Errorf("fix exit = %d, want 2", code)
+	}
+	res := (&server{home: home}).scan()
+	if res.Unread != 1 || len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "reached the limit") {
+		t.Errorf("dashboard: unread = %d, notes = %q", res.Unread, res.Notes)
+	}
+}
+
+// At the limit the files already read are kept, and the rest are not waited for.
+func TestScanFilesStopsAtLimit(t *testing.T) {
+	files := []File{{"Codex", writeLog(t, filepath.Join(t.TempDir(), "a.log"), "x"), 1}}
+	if results, done := scanFiles(context.Background(), files); done != 1 || !results[0].statOK {
+		t.Errorf("done = %d, want 1", done)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	results, done := scanFiles(ctx, files)
+	if done != 0 {
+		t.Errorf("done = %d after the limit, want 0", done)
+	}
+	if _, scanned, _, errs := groupResults(results); scanned != 0 || errs != nil {
+		t.Errorf("a file that was not read counts as scanned %d or failed %v", scanned, errs)
 	}
 }
 
 func TestScanWSLCannotOpen(t *testing.T) {
 	fakeWSL(t, wslDistro{"Broken", true})
-	wslRoot = func(string) string { return filepath.Join(t.TempDir(), "missing") }
-	if r := scanAll(t.TempDir(), nil, false); !r.Incomplete || len(r.Notes) != 1 {
-		t.Errorf("got %+v, want an incomplete scan", r)
+	missing := filepath.Join(t.TempDir(), "missing")
+	wslRoot = func(string) string { return missing }
+	if r := scanAll(t.TempDir(), nil, false); len(r.ReadErrs) != 1 || r.ReadErrs[0].Path != missing {
+		t.Errorf("read errors = %v, want the distribution", r.ReadErrs)
 	}
 }
 
@@ -191,7 +216,7 @@ func TestScanWithoutWSL(t *testing.T) {
 	fakeWSL(t)
 	home := t.TempDir()
 	r := scanAll(home, nil, true)
-	if out := reportText(home, r); r.Incomplete || r.Notes != nil || !strings.Contains(out, "✓ No secrets found") || strings.Contains(out, "WSL") {
+	if out := reportText(home, r); r.ReadErrs != nil || r.Notes != nil || !strings.Contains(out, "✓ No secrets found") || strings.Contains(out, "WSL") {
 		t.Errorf("report changed without WSL:\n%s", out)
 	}
 }
@@ -215,8 +240,8 @@ func TestScanWSLReportsLinks(t *testing.T) {
 		t.Skip("cannot create links:", err)
 	}
 	r := scanAll(t.TempDir(), nil, false)
-	if !r.Incomplete || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], ".claude") {
-		t.Errorf("incomplete = %v, notes = %q, want the link named once", r.Incomplete, r.Notes)
+	if len(r.ReadErrs) != 1 || filepath.Base(r.ReadErrs[0].Path) != ".claude" || !errors.Is(r.ReadErrs[0].Err, errWSLLink) {
+		t.Errorf("read errors = %v, want the link once", r.ReadErrs)
 	}
 }
 

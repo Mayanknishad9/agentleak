@@ -64,7 +64,6 @@ func RedactFile(path string) (int, error) {
 		return 0, err
 	}
 	w := bufio.NewWriterSize(tmp, 1<<20)
-	n := 0
 	fail := func(err error) (int, error) {
 		in.Close()
 		tmp.Close()
@@ -75,19 +74,9 @@ func RedactFile(path string) (int, error) {
 	if err != nil {
 		return fail(err)
 	}
-	for {
-		line, rerr := readRecord(r.Reader)
-		fs := FindLine(line)
-		n += len(fs)
-		if _, err := out.Write(Redact(line, fs)); err != nil {
-			return fail(err)
-		}
-		if errors.Is(rerr, io.EOF) {
-			break
-		}
-		if rerr != nil {
-			return fail(rerr)
-		}
+	n, err := redactRecords(r.Reader, out)
+	if err != nil {
+		return fail(err)
 	}
 	if n == 0 {
 		return fail(nil)
@@ -111,6 +100,69 @@ func RedactFile(path string) (int, error) {
 	if err := replaceUnchanged(tmp.Name(), path, info); err != nil {
 		os.Remove(tmp.Name())
 		return 0, fmt.Errorf("replace %s: %w", path, err)
+	}
+	return n, nil
+}
+
+// redactRecords reads records from r and writes them redacted to w. It keeps
+// one record ahead so a token split over two adjacent records becomes one
+// replacement span. cursor is how many bytes of the pending record an earlier
+// replacement across the previous boundary already covered.
+func redactRecords(r *bufio.Reader, w io.Writer) (int, error) {
+	var (
+		pending    []byte
+		own, ord   []Finding
+		cursor     int
+		hasPending bool
+		n          int
+	)
+	// writeRecord writes one record with its findings replaced. skip is the
+	// number of bytes of the next record already covered by a finding that
+	// crossed the boundary.
+	writeRecord := func(rec []byte, own, cross []Finding, cursor int) (int, error) {
+		kept, skip := planRecord(rec, own, cross, cursor)
+		pos := cursor
+		for _, f := range kept {
+			if f.Start > pos {
+				if _, err := w.Write(rec[pos:f.Start]); err != nil {
+					return 0, err
+				}
+			}
+			if _, err := io.WriteString(w, "[REDACTED:"+f.Rule.ID+"]"); err != nil {
+				return 0, err
+			}
+			n++
+			pos = min(f.End, len(rec))
+		}
+		if pos < len(rec) {
+			if _, err := w.Write(rec[pos:]); err != nil {
+				return 0, err
+			}
+		}
+		return skip, nil
+	}
+	for {
+		line, rerr := readRecord(r)
+		lineOwn, lineOrd := recordFindings(line)
+		if !hasPending {
+			pending, own, ord, cursor, hasPending = line, lineOwn, lineOrd, 0, true
+		} else {
+			cross := boundaryFindings(pending, line, ord, lineOrd)
+			skip, err := writeRecord(pending, own, cross, cursor)
+			if err != nil {
+				return 0, err
+			}
+			pending, own, ord, cursor = line, lineOwn, lineOrd, skip
+		}
+		if errors.Is(rerr, io.EOF) {
+			break
+		}
+		if rerr != nil {
+			return 0, rerr
+		}
+	}
+	if _, err := writeRecord(pending, own, nil, cursor); err != nil {
+		return 0, err
 	}
 	return n, nil
 }

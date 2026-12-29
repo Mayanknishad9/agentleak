@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -130,6 +132,129 @@ func TestBinaryFilesAreStillSkipped(t *testing.T) {
 	}
 }
 
+// A fixed-prefix token split by a line wrap is found and redacted in UTF-16 logs.
+func TestUTF16WrappedToken(t *testing.T) {
+	gh := len("ghp_")
+	first, second := fakeToken()[:gh+18], fakeToken()[gh+18:]
+	cases := map[string]struct{ body, want string }{
+		"LF": {
+			"héllo 🔑\r\nTOKEN=" + first + "\n" + second + "\r\nafter\n",
+			"héllo 🔑\r\nTOKEN=[REDACTED:github-token]\r\nafter\n",
+		},
+		"CRLF": {
+			"héllo 🔑\r\nTOKEN=" + first + "\r\n" + second + "\r\nafter\r\n",
+			"héllo 🔑\r\nTOKEN=[REDACTED:github-token]\r\nafter\r\n",
+		},
+		"JSON escaped newline": {
+			`{"t":"` + first + `\n` + second + `","ok":true}` + "\r\n",
+			`{"t":"[REDACTED:github-token]","ok":true}` + "\r\n",
+		},
+	}
+	for name, tc := range cases {
+		for orderName, order := range utf16Orders {
+			t.Run(name+"/"+orderName, func(t *testing.T) {
+				p := writeLog(t, filepath.Join(t.TempDir(), "log.txt"), toUTF16(order, mark+tc.body))
+				if got := secretsIn(t, p); !slices.Equal(got, []string{fakeToken()}) {
+					t.Fatalf("found %d secrets, want the wrapped token", len(got))
+				}
+				if n, err := RedactFile(p); n != 1 || err != nil {
+					t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
+				}
+				if got, _ := os.ReadFile(p); string(got) != toUTF16(order, mark+tc.want) {
+					t.Errorf("got %q, want %q", got, toUTF16(order, mark+tc.want))
+				}
+				if got := secretsIn(t, p); len(got) != 0 {
+					t.Errorf("%d secrets are left", len(got))
+				}
+			})
+		}
+	}
+}
+
+// The hook finds a wrapped token appended later in a UTF-16 log, keeps original
+// byte offsets, and warns once per secret.
+func TestHookWrappedUTF16(t *testing.T) {
+	gh := len("ghp_")
+	first, second := fakeToken()[:gh+18], fakeToken()[gh+18:]
+	for name, order := range utf16Orders {
+		t.Run(name, func(t *testing.T) {
+			dir, stateDir := t.TempDir(), t.TempDir()
+			log := filepath.Join(dir, "session.jsonl")
+			statePath := filepath.Join(stateDir, fingerprint([]byte(log))+".json")
+			appendText := func(text string) {
+				t.Helper()
+				f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if _, err := f.WriteString(toUTF16(order, text)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := func() (string, int64) {
+				t.Helper()
+				in, _ := json.Marshal(map[string]string{"hook_event_name": "Stop", "transcript_path": log})
+				var out bytes.Buffer
+				if code := runHook(bytes.NewReader(in), &out, stateDir); code != 0 {
+					t.Fatalf("exit code %d", code)
+				}
+				var st hookState
+				b, err := os.ReadFile(statePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(b, &st); err != nil {
+					t.Fatal(err)
+				}
+				if out.Len() == 0 {
+					return "", st.Offsets[log]
+				}
+				var msg map[string]string
+				if err := json.Unmarshal(out.Bytes(), &msg); err != nil {
+					t.Fatalf("output is not JSON: %v", err)
+				}
+				return msg["systemMessage"], st.Offsets[log]
+			}
+
+			// First line is complete and held back; second line has only the first half.
+			appendText(mark + "before\r\nTOKEN=" + first + "\r\n")
+			line3 := 2 + 2*(len("before\r\n")+len("TOKEN=")+len(first)+len("\r\n"))
+			want := int64(2 + 2*len("before\r\n"))
+			msg, off := run()
+			if msg != "" {
+				t.Errorf("partial warning = %q, want none", msg)
+			}
+			if off != want {
+				t.Errorf("partial offset = %d, want %d", off, want)
+			}
+
+			// The second half completes the wrap across the CRLF boundary.
+			appendText(second + "\r\n")
+			msg, off = run()
+			if !strings.Contains(msg, Mask(fakeToken())) {
+				t.Errorf("completed warning = %q, want the masked token", msg)
+			}
+			if off != int64(line3) {
+				t.Errorf("completed offset = %d, want %d", off, line3)
+			}
+
+			// A repeated run and a later clean append must not warn again.
+			if msg, _ = run(); msg != "" {
+				t.Errorf("repeat warning = %q, want none", msg)
+			}
+			appendText("tail\r\n")
+			msg, off = run()
+			if msg != "" {
+				t.Errorf("after append warning = %q, want none", msg)
+			}
+			if want := int64(line3 + 2*(len(second)+len("\r\n"))); off != want {
+				t.Errorf("offset after append = %d, want %d", off, want)
+			}
+		})
+	}
+}
+
 // The hook reads only what is new, from a saved position in bytes.
 func TestHookScansUTF16FromOffset(t *testing.T) {
 	for name, order := range utf16Orders {
@@ -149,14 +274,17 @@ func TestHookScansUTF16FromOffset(t *testing.T) {
 				offset = next
 			}
 			add(mark, 0, 2)
-			add("नमस्ते 🔑 "+fakeToken()+"\n", 1, 2+2*(len("xxxxxx xx ")+len(fakeToken())+1))
+			// The last record is held back so a later append can complete a wrap.
+			add("नमस्ते 🔑 "+fakeToken()+"\n", 1, 2)
 			end := len(body)
-			add("half "+fakeToken()[:8], 0, end)
-			add(fakeToken()[8:]+"\n", 1, end+2*(len("half ")+len(fakeToken())+1))
+			// The held record is scanned again; the incomplete record keeps both.
+			add("half "+fakeToken()[:8], 1, 2)
+			// Both records are scanned again; the offset now holds the second line.
+			add(fakeToken()[8:]+"\n", 2, end)
 
 			// A shorter position that is not on a character: the file was rewritten.
 			offset = 5
-			add("", 2, len(body))
+			add("", 2, end)
 		})
 	}
 }

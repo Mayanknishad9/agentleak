@@ -64,6 +64,14 @@ List only folders that hold session history, logs or caches the agent writes. Ch
 ## Code changes
 
 - `go vet ./...` and `go test ./...` must pass. CI runs them on every PR.
+- The browser version is in [`site/`](site) and uses the same Go scanner. Build and test it with:
+
+  ```sh
+  GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o site/agentleak.wasm .
+  cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/
+  node site/test.mjs
+  ```
+
 - Keep changes small and focused. Open an issue first for anything bigger than a bug fix.
 - Never commit real secrets, even revoked ones.
 

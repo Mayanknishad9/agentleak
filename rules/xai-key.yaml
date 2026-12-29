@@ -1,0 +1,18 @@
+id: xai-key
+name: xAI API key
+severity: high
+description: An xAI (Grok) API key.
+keywords: ['xai-']
+token: true
+pattern: 'xai-[A-Za-z0-9]{80}\b'
+examples:
+  match:
+    - text: 'XAI_API_KEY=xai${}-${rep:Ab3d:20}'
+      secret: 'xai${}-${rep:Ab3d:20}'
+    - text: '"Authorization": "Bearer xai${}-${rep:Zx9q:20}"'
+      secret: 'xai${}-${rep:Zx9q:20}'
+  ignore:
+    - 'XAI_API_KEY=xai-${rep:a1B2:10}'
+    - 'XAI_API_KEY=xai-${rep:a1B2:21}'
+    - 'docs: xai-<token>'
+    - 'placeholder: xai-${rep:xxxxxxxx:10}'

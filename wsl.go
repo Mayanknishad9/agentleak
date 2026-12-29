@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -148,13 +150,15 @@ func wslLink(home, path string) string {
 }
 
 // wslLinks lists the links that hide an adapter's path in home.
-func wslLinks(home string) []string {
-	var out []string
+func wslLinks(home string) []ReadError {
+	var out []ReadError
+	seen := map[string]bool{}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
 			for _, p := range expandWSLPath(home, raw) {
-				if link := wslLink(home, p); link != "" {
-					out = addOnce(out, shortPath(home, link))
+				if link := wslLink(home, p); link != "" && !seen[link] {
+					seen[link] = true
+					out = append(out, ReadError{Path: link, Err: errWSLLink})
 				}
 			}
 		}
@@ -162,128 +166,104 @@ func wslLinks(home string) []string {
 	return out
 }
 
-func linkNote(links []string) string {
-	return "Windows cannot follow the Linux link " + strings.Join(links, ", ")
-}
-
-// splitWSLPath splits a Windows path into the distribution it is in and the
-// path there: "Ubuntu" and "/home/ana". The distribution is "" for other paths.
-func splitWSLPath(path string) (distro, rest string) {
-	parts := strings.SplitN(strings.ReplaceAll(path, `\`, "/"), "/", 5)
-	if len(parts) < 4 || parts[0] != "" || parts[1] != "" {
-		return "", ""
-	}
-	if host := strings.ToLower(parts[2]); host != "wsl.localhost" && host != "wsl$" {
-		return "", ""
-	}
-	return parts[3], "/" + strings.Join(parts[4:], "")
-}
+var errWSLLink = errors.New("Windows cannot follow Linux links. Run agentleak inside WSL to scan it")
 
 // wslLimit is the longest time spent on one distribution, including its start:
-// reading over \\wsl.localhost takes about 15 ms per file.
+// reading over \\wsl.localhost is slow, about 15 ms for one file.
 var wslLimit = 60 * time.Second
 
-// addWSL scans the WSL distributions into r and notes what was not scanned.
-func (r *Report) addWSL(withStopped bool) {
+// Report is the result of scanning everything agentleak checks.
+type Report struct {
+	Leaks    []*Leak
+	Files    []File
+	Scanned  int
+	Size     int64
+	ReadErrs []ReadError // when there are any, the scan is incomplete
+	Notes    []string    // what was left out on purpose or belongs to another user
+}
+
+// scanAll scans the home folder, extra and the WSL distributions. Stopped
+// distributions are only scanned with withStopped, because that starts them.
+func scanAll(home string, extra []string, withStopped bool) *Report {
+	r := &Report{}
+	r.Files, r.ReadErrs = DiscoverWithErrors(home, extra)
+	results, _ := scanFiles(context.Background(), r.Files)
 	for _, d := range listDistros() {
 		if d.Running || withStopped {
-			r.addDistro(d.Name)
+			results = append(results, r.scanDistro(d.Name)...)
 		} else {
 			r.Notes = append(r.Notes, fmt.Sprintf("WSL distribution %s is stopped and was not scanned. Use --wsl to start and scan it.", d.Name))
 		}
 	}
+	var errs []ReadError
+	r.Leaks, r.Scanned, r.Size, errs = groupResults(results)
+	r.ReadErrs = append(r.ReadErrs, errs...)
+	return r
 }
 
-func deniedNote(name string, denied []string) string {
-	return fmt.Sprintf("WSL distribution %s: Windows cannot read %s. If an agent runs as that user, run agentleak there.", name, strings.Join(denied, ", "))
-}
-
-func (r *Report) incomplete(name, why string) {
-	r.Incomplete = true
-	r.Notes = append(r.Notes, fmt.Sprintf("WSL distribution %s: the scan is incomplete, %s. Run agentleak inside it for a full scan.", name, why))
-}
-
-// addDistro scans one distribution. A read from a hanging distribution cannot
-// be cancelled, so another goroutine reads and hands over every change to r.
-// At the limit it is left behind, and what it found so far is kept.
-func (r *Report) addDistro(name string) {
+// scanDistro scans one distribution for at most wslLimit. A read from a
+// hanging distribution cannot be cancelled, so it runs in a goroutine that is
+// left behind at the limit. The files read until then are kept.
+func (r *Report) scanDistro(name string) []fileResult {
 	ctx, cancel := context.WithTimeout(context.Background(), wslLimit)
 	defer cancel()
+	limit := func(what string) {
+		r.ReadErrs = append(r.ReadErrs, ReadError{Path: wslRoot(name), Err: fmt.Errorf("reached the limit of %.0f seconds %s. Run agentleak inside WSL for a full scan", wslLimit.Seconds(), what)})
+	}
+	listed := make(chan wslFiles, 1)
+	go func() { listed <- discoverWSL(name) }()
+	var found wslFiles
+	select {
+	case found = <-listed:
+	case <-ctx.Done():
+		limit("while listing its files")
+		return nil
+	}
+	r.ReadErrs = append(r.ReadErrs, found.errs...)
+	if len(found.denied) > 0 {
+		r.Notes = append(r.Notes, deniedNote(name, found.denied))
+	}
 	known := map[string]bool{} // from --path
 	for _, f := range r.Files {
 		known[f.Path] = true
 	}
-	changes := make(chan func(*Report))
-	go func() {
-		defer close(changes)
-		scanDistro(ctx, name, known, func(change func(*Report)) {
-			select {
-			case changes <- change:
-			case <-ctx.Done():
-			}
-		})
-	}()
-	for {
-		select {
-		case change, ok := <-changes:
-			if ok {
-				change(r)
-				continue
-			}
-		case <-ctx.Done():
+	var files []File
+	for _, f := range found.files {
+		if !known[f.Path] {
+			files = append(files, f)
 		}
-		break
 	}
-	if ctx.Err() != nil {
-		r.incomplete(name, fmt.Sprintf("it reached the limit of %.0f seconds", wslLimit.Seconds()))
+	r.Files = append(r.Files, files...)
+	results, done := scanFiles(ctx, files)
+	if done < len(files) {
+		limit(fmt.Sprintf("after %d of %d files", done, len(files)))
 	}
+	return results
 }
 
-// scanDistro reads the logs of one distribution until ctx ends. It must not
-// touch the report except through send.
-func scanDistro(ctx context.Context, name string, known map[string]bool, send func(func(*Report))) {
+// wslFiles is what discoverWSL found in one distribution.
+type wslFiles struct {
+	files  []File
+	errs   []ReadError
+	denied []string // homes of other users
+}
+
+func discoverWSL(name string) wslFiles {
 	homes, denied, err := wslHomes(wslRoot(name))
 	if err != nil {
-		send(func(r *Report) { r.incomplete(name, "its files could not be opened") })
-		return
+		return wslFiles{errs: []ReadError{{Path: wslRoot(name), Err: err}}}
 	}
-	if len(denied) > 0 {
-		send(func(r *Report) { r.Notes = append(r.Notes, deniedNote(name, denied)) })
-	}
-	unread := 0
+	out := wslFiles{denied: denied}
 	for _, home := range homes {
-		if links := wslLinks(home); links != nil {
-			send(func(r *Report) { r.incomplete(name, linkNote(links)) })
-		}
-		files := discover(func(raw string) []string { return expandWSLPath(home, raw) }, nil, func(p string) {
-			if wslLink(home, p) == "" { // already noted
-				unread++
-			}
-		})
-		for _, file := range files {
-			if ctx.Err() != nil {
-				return
-			}
-			if known[file.Path] {
-				continue
-			}
-			send(func(r *Report) { r.Files = append(r.Files, file) })
-			info, err := os.Stat(file.Path)
-			if err == nil {
-				err = ScanFile(file.Path, func(f Finding) {
-					send(func(r *Report) { r.add(file, info.ModTime(), f) })
-				})
-			}
-			if err == nil {
-				send(func(r *Report) { r.Scanned++; r.Size += file.Size })
-			} else if !errors.Is(err, fs.ErrNotExist) { // the agent may have deleted it
-				unread++
-			}
-		}
+		files, errs := discover(func(raw string) []string { return expandWSLPath(home, raw) }, nil)
+		out.files = append(out.files, files...)
+		out.errs = append(append(out.errs, wslLinks(home)...), errs...)
 	}
-	if unread > 0 {
-		send(func(r *Report) { r.incomplete(name, fmt.Sprintf("%d file(s) or folder(s) could not be read", unread)) })
-	}
+	return out
+}
+
+func deniedNote(name string, denied []string) string {
+	return fmt.Sprintf("WSL distribution %s: Windows cannot read %s. If an agent runs as that user, run agentleak there.", name, strings.Join(denied, ", "))
 }
 
 // printWSLSources is printSources for the WSL distributions.
@@ -301,8 +281,8 @@ func printWSLSources(w io.Writer, withStopped bool) {
 		fmt.Fprintf(w, "\nWSL distribution %s\n", d.Name)
 		for _, home := range homes {
 			printSourceList(w, sources(func(raw string) []string { return expandWSLPath(home, raw) }))
-			if links := wslLinks(home); links != nil {
-				fmt.Fprintf(w, "! %s.\n", linkNote(links))
+			for _, e := range wslLinks(home) {
+				fmt.Fprintf(w, "! %s: %v.\n", shortPath(home, e.Path), e.Err)
 			}
 		}
 		if len(denied) > 0 {

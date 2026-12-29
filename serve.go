@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -35,14 +37,13 @@ type server struct {
 type scanResult struct {
 	Leaks    []*Leak   `json:"leaks"`
 	Scanned  int       `json:"scanned"`
+	Unread   int       `json:"unread"`
+	Notes    []string  `json:"notes"`
 	Bytes    int64     `json:"bytes"`
 	Agents   string    `json:"agents"`
 	TookMS   int64     `json:"took_ms"`
 	Finished time.Time `json:"finished"`
 	Rules    int       `json:"rules"`
-
-	Notes      []string `json:"notes"`
-	Incomplete bool     `json:"incomplete"`
 }
 
 func runServe(home string, extra []string, wsl bool, addr string, open bool) int {
@@ -116,6 +117,10 @@ func (s *server) guard(h http.HandlerFunc) http.HandlerFunc {
 func (s *server) scan() *scanResult {
 	start := time.Now()
 	r := scanAll(s.home, s.extra, s.wsl)
+	notes := append([]string{}, r.Notes...)
+	for _, e := range r.ReadErrs[:min(len(r.ReadErrs), 5)] { // the total is in Unread
+		notes = append(notes, "Could not read "+shortPath(s.home, e.Path)+": "+e.reason())
+	}
 	byKey := map[string]*Leak{}
 	view := make([]*Leak, 0, len(r.Leaks))
 	for _, l := range r.Leaks {
@@ -128,9 +133,9 @@ func (s *server) scan() *scanResult {
 		view = append(view, &c)
 	}
 	s.byKey = byKey
-	s.last = &scanResult{Leaks: view, Scanned: r.Scanned, Bytes: r.Size, Agents: agentsOf(r.Files),
-		TookMS: time.Since(start).Milliseconds(), Finished: time.Now(), Rules: len(rules),
-		Notes: append([]string{}, r.Notes...), Incomplete: r.Incomplete}
+	s.last = &scanResult{Leaks: view, Scanned: r.Scanned, Unread: len(r.ReadErrs), Notes: notes,
+		Bytes: r.Size, Agents: agentsOf(r.Files),
+		TookMS: time.Since(start).Milliseconds(), Finished: time.Now(), Rules: len(rules)}
 	return s.last
 }
 

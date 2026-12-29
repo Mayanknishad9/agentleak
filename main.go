@@ -1,3 +1,5 @@
+//go:build !js
+
 // agentleak finds API keys, tokens and private keys that AI coding agents
 // saved in their local session logs, and redacts them.
 package main
@@ -29,8 +31,7 @@ Usage:
 On Windows, running WSL distributions are scanned too. --wsl also starts and
 scans stopped ones. Files in WSL are reported but not redacted.
 
-Exit status: 0 nothing found or all redacted, 1 secrets left on disk,
-2 error or incomplete scan.
+Exit status: 0 nothing found or all redacted, 1 secrets left on disk, 2 error.
 `
 
 type paths []string
@@ -58,6 +59,11 @@ func main() {
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
 	fl.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	fl.Parse(args)
+
+	if msg := leftoverError(cmd, fl.Args()); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(2)
+	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -87,33 +93,58 @@ func main() {
 	}
 }
 
+func leftoverError(cmd string, rest []string) string {
+	if len(rest) == 0 {
+		return ""
+	}
+	msg := fmt.Sprintf("agentleak %s: unknown argument %q", cmd, rest[0])
+	switch cmd {
+	case "scan", "fix", "serve":
+		return msg + " (to scan a file or folder, use --path)"
+	case "sources", "rules":
+		return msg
+	}
+	return ""
+}
+
 func runScan(home string, extra []string, wsl, asJSON bool) int {
+	return runScanTo(home, extra, wsl, asJSON, os.Stdout, os.Stderr)
+}
+
+func runScanTo(home string, extra []string, wsl, asJSON bool, stdout, stderr io.Writer) int {
 	start := time.Now()
 	r := scanAll(home, extra, wsl)
-	leaks := r.Leaks
+	leaks, readErrs := r.Leaks, r.ReadErrs
+	printReadErrors(stderr, home, readErrs)
 	if asJSON {
 		for _, l := range leaks {
 			for i, f := range l.Files {
 				l.Files[i] = shortPath(home, f)
 			}
 		}
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if leaks == nil {
 			leaks = []*Leak{}
 		}
 		enc.Encode(leaks)
-		printNotes(os.Stderr, r.Notes) // standard output must stay valid JSON
+		printNotes(stderr, r.Notes)
 	} else {
-		printReport(os.Stdout, home, r, time.Since(start))
+		printReportTo(stdout, home, r, time.Since(start))
 	}
 	if len(leaks) > 0 {
 		return 1
 	}
-	if r.Incomplete {
+	if len(readErrs) > 0 {
 		return 2
 	}
 	return 0
+}
+
+func printReadErrors(w io.Writer, home string, errs []ReadError) {
+	for _, e := range errs {
+		fmt.Fprintf(w, "agentleak: could not read %s: %v\n", shortPath(home, e.Path), e.Err)
+	}
 }
 
 func printNotes(w io.Writer, notes []string) {
@@ -122,20 +153,21 @@ func printNotes(w io.Writer, notes []string) {
 	}
 }
 
-func printReport(w io.Writer, home string, r *Report, took time.Duration) {
+func printReportTo(w io.Writer, home string, r *Report, took time.Duration) {
+	leaks, unread := r.Leaks, len(r.ReadErrs)
 	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", r.Scanned, human(r.Size), took.Round(100*time.Millisecond), agentsOf(r.Files))
-	if len(r.Leaks) == 0 {
-		if r.Incomplete {
-			fmt.Fprintln(w, "✗ The scan is incomplete. The files it could read hold no known secrets.")
+	if len(leaks) == 0 {
+		if unread > 0 {
+			fmt.Fprintf(w, "! The scan is incomplete: the files read hold no known secrets, but %d file(s) or folder(s) could not be read (see stderr).\n", unread)
 		} else {
 			fmt.Fprintln(w, "✓ No secrets found in agent session logs.")
 		}
 		printNotes(w, r.Notes)
 		return
 	}
-	fmt.Fprintf(w, "✗ %d secret(s) found in agent session logs\n\n", len(r.Leaks))
+	fmt.Fprintf(w, "✗ %d secret(s) found in agent session logs\n\n", len(leaks))
 	inWSL := false
-	for _, l := range r.Leaks {
+	for _, l := range leaks {
 		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
 		// The first file, and the first in every other WSL distribution.
@@ -148,6 +180,9 @@ func printReport(w io.Writer, home string, r *Report, took time.Duration) {
 			shown[distro] = true
 			inWSL = inWSL || distro != ""
 		}
+	}
+	if unread > 0 {
+		fmt.Fprintf(w, "\n! The scan is incomplete: %d file(s) or folder(s) could not be read (see stderr).\n", unread)
 	}
 	if len(r.Notes) > 0 {
 		fmt.Fprintln(w)
@@ -165,14 +200,20 @@ What to do:
 }
 
 func runFix(home string, extra []string, wsl, yes, force bool) int {
+	return runFixTo(home, extra, wsl, yes, force, os.Stdin, os.Stdout, os.Stderr)
+}
+
+func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	r := scanAll(home, extra, wsl)
-	leaks := r.Leaks
-	printNotes(os.Stdout, r.Notes)
+	leaks, readErrs := r.Leaks, r.ReadErrs
+	printReadErrors(stderr, home, readErrs)
+	printNotes(stdout, r.Notes)
 	if len(leaks) == 0 {
-		if r.Incomplete {
+		if len(readErrs) > 0 {
+			fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
 			return 2
 		}
-		fmt.Println("✓ Nothing to redact.")
+		fmt.Fprintln(stdout, "✓ Nothing to redact.")
 		return 0
 	}
 	targets, kept := map[string]bool{}, map[string]error{}
@@ -186,20 +227,24 @@ func runFix(home string, extra []string, wsl, yes, force bool) int {
 		}
 	}
 	for f, err := range kept {
-		fmt.Printf("Not redacted: %s: %v.\n", shortPath(home, f), err)
+		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), err)
 	}
 	if len(targets) == 0 {
 		return 1
 	}
-	fmt.Printf("Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
-	fmt.Println("The rest of each file is kept; the change cannot be undone.")
+	fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
+	fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
 	if !yes {
-		fmt.Print("Redact now? [y/N] ")
+		fmt.Fprint(stdout, "Redact now? [y/N] ")
 		var ans string
-		fmt.Scanln(&ans)
+		fmt.Fscanln(stdin, &ans)
 		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
-			fmt.Println("Nothing changed.")
-			return 0
+			if a == "" {
+				fmt.Fprintln(stdout, "No answer; nothing changed. Use --yes to redact without confirmation.")
+			} else {
+				fmt.Fprintln(stdout, "Nothing changed.")
+			}
+			return 1
 		}
 	}
 	now := time.Now()
@@ -211,30 +256,33 @@ func runFix(home string, extra []string, wsl, yes, force bool) int {
 	total, skipped, failed := 0, 0, 0
 	for _, f := range list {
 		if !force && recentlyWritten(f, now) {
-			fmt.Printf("  skipped (in use?) %s\n", shortPath(home, f))
+			fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
 			skipped++
 			continue
 		}
 		n, err := RedactFile(f)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
 			failed++
 			continue
 		}
 		total += n
 	}
-	fmt.Printf("✓ Redacted %d occurrence(s).", total)
+	fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
 	if skipped > 0 {
-		fmt.Printf(" Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+		fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
 	}
-	fmt.Println()
+	if len(readErrs) > 0 {
+		fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
+	}
+	fmt.Fprintln(stdout)
 	if failed > 0 {
 		return 2
 	}
 	if skipped+len(kept) > 0 {
 		return 1 // secrets are still on disk
 	}
-	if r.Incomplete {
+	if len(readErrs) > 0 {
 		return 2
 	}
 	return 0

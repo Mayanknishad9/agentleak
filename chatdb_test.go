@@ -101,6 +101,13 @@ func TestAgentDatabases(t *testing.T) {
 			 CREATE TABLE credential (value TEXT); INSERT INTO credential VALUES ('` + fakeOpenAI + `')`},
 		{"opencode", ".local/share/opencode/opencode-local.db",
 			`CREATE TABLE part (data TEXT); INSERT INTO part VALUES ('{"text":"` + fakeGitHub + `"}')`},
+		{"Goose", ".local/share/goose/sessions/sessions.db",
+			`CREATE TABLE messages (content_json TEXT);
+			 INSERT INTO messages VALUES ('{"text":"` + fakeGitHub + `"}');
+			 CREATE TABLE thread_messages (content_json TEXT);
+			 INSERT INTO thread_messages VALUES ('{"text":"` + fakeGitHub + `"}');
+			 CREATE TABLE credentials (value TEXT);
+			 INSERT INTO credentials VALUES ('` + fakeOpenAI + `')`},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			home := t.TempDir()
@@ -119,7 +126,11 @@ func TestAgentDatabases(t *testing.T) {
 				t.Fatal(err)
 			}
 			leaks, _, _ := Scan(Discover(home, nil))
-			if len(leaks) != 1 || leaks[0].RuleID != "github-token" || leaks[0].Agents[0] != tc.agent {
+			wantCount := 1
+			if tc.agent == "Goose" {
+				wantCount = 2
+			}
+			if len(leaks) != 1 || leaks[0].RuleID != "github-token" || leaks[0].Agents[0] != tc.agent || leaks[0].Count != wantCount {
 				t.Fatalf("got %d leaks, want only the GitHub token from %s", len(leaks), tc.agent)
 			}
 			if _, err := RedactFile(path); !errors.Is(err, errDatabase) {

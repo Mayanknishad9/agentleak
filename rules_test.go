@@ -19,11 +19,14 @@ var (
 	fakeAWS       = "AK" + "IA" + "QWERTYUIOPASDFGH" // 16 chars after the prefix
 	fakeAnthropic = "sk-" + "ant-api03-" + rep("Zx9_", 10)
 	fakeOpenAI    = "sk-" + "proj-" + rep("Ab3d", 12)
+	fakeXai       = "xa" + "i-" + rep("Ab3d", 20)
 	fakeGoogle    = "AI" + "za" + rep("Sy7Q", 8) + "abc" // 35 chars after the prefix
 	fakeSlack     = "xo" + "xb-" + "1234567890-" + rep("aB3", 6)
 	fakeStripe    = "sk" + "_live_" + rep("4eC3", 6)
 	fakeKubeTok   = rep("eyJhbGciOiJSUzI1NiIsImtpZCI6", 2)
 	fakeKey       = "-----BEGIN " + "RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEA" + rep("q8", 20) + "\\n" + rep("Zz", 30) + "\\n-----END RSA PRIVATE KEY-----"
+	fakeDockerPAT = "dck" + "r_pat_" + rep("Ab3_-xY9z", 3)
+	fakeDockerOAT = "dck" + "r_oat_" + rep("Qw7-_z9K", 4)
 )
 
 func TestFindLine(t *testing.T) {
@@ -37,6 +40,7 @@ func TestFindLine(t *testing.T) {
 		{"aws key id", `export AWS_ACCESS_KEY_ID=` + fakeAWS, "aws-access-key", fakeAWS},
 		{"anthropic key", `ANTHROPIC_API_KEY=` + fakeAnthropic, "anthropic-key", fakeAnthropic},
 		{"openai project key", `"OPENAI_API_KEY": "` + fakeOpenAI + `"`, "openai-key", fakeOpenAI},
+		{"xai api key", `XAI_API_KEY=` + fakeXai, "xai-key", fakeXai},
 		{"google api key", `key=` + fakeGoogle + `&q=1`, "google-api-key", fakeGoogle},
 		{"slack bot token", fakeSlack, "slack-token", fakeSlack},
 		{"stripe live key", `sk=` + fakeStripe, "stripe-key", fakeStripe},
@@ -46,6 +50,9 @@ func TestFindLine(t *testing.T) {
 		{"token right after an escaped newline", `{"output":"env\n` + fakeGitHub + `\nok"}`, "github-token", fakeGitHub},
 		{"aws key after an escaped tab", `{"o":"id\t` + fakeAWS + `"}`, "aws-access-key", fakeAWS},
 		{"kubeconfig token in escaped quotes", `{"o":"    token: \"` + fakeKubeTok + `\""}`, "kubeconfig-credential", fakeKubeTok},
+		{"docker hub personal token", `DOCKERHUB_TOKEN=` + fakeDockerPAT, "docker-hub-token", fakeDockerPAT},
+		{"docker hub organization token", `DOCKERHUB_TOKEN=` + fakeDockerOAT, "docker-hub-token", fakeDockerOAT},
+		{"short docker hub token is not matched", `DOCKERHUB_TOKEN=dckr_pat_` + rep("Ab3_-xY9z", 2), "", ""},
 		{"token glued to a word is not matched", `xyz` + fakeGitHub, "", ""},
 		{"placeholder is ignored", `export OPENAI_API_KEY=sk-proj-your-key-goes-here-example-xxxxxxxxxxxxxxxxxxxxxxxx`, "", ""},
 		{"git sha is not a secret", `commit 9f8184f3c2a1b0e7d6c5b4a39281706f5e4d3c2b`, "", ""},
@@ -68,6 +75,187 @@ func TestFindLine(t *testing.T) {
 				t.Fatalf("got %s %q, want %s %q", got[0].Rule.ID, got[0].Value, tt.rule, tt.secret)
 			}
 		})
+	}
+}
+
+func TestFindWrapped(t *testing.T) {
+	gh := len("ghp_")
+	aws := 4
+	tests := []struct {
+		name  string
+		input string
+		rule  string
+		value string
+	}{
+		{"split by LF", fakeGitHub[:gh+18] + "\n" + fakeGitHub[gh+18:], "github-token", fakeGitHub},
+		{"split by CRLF", fakeGitHub[:gh+18] + "\r\n" + fakeGitHub[gh+18:], "github-token", fakeGitHub},
+		{"split by JSON newline", `{"t":"` + fakeGitHub[:gh+18] + `\n` + fakeGitHub[gh+18:] + `"}`, "github-token", fakeGitHub},
+		{"split by JSON CRLF", `{"t":"` + fakeGitHub[:gh+18] + `\r\n` + fakeGitHub[gh+18:] + `"}`, "github-token", fakeGitHub},
+		{"split right after prefix", "ghp_\n" + fakeGitHub[gh:], "github-token", fakeGitHub},
+		{"split after prefix in JSON", `{"t":"ghp_\n` + fakeGitHub[gh:] + `"}`, "github-token", fakeGitHub},
+		{"wrapped with text around it", "token=" + fakeGitHub[:gh+10] + "\n" + fakeGitHub[gh+10:] + " ok", "github-token", fakeGitHub},
+		{"wrapped AWS key id", "id=" + fakeAWS[:aws] + "\n" + fakeAWS[aws:], "aws-access-key", fakeAWS},
+		{"wrapped AWS key id in JSON", `{"id":"` + fakeAWS[:aws] + `\n` + fakeAWS[aws:] + `"}`, "aws-access-key", fakeAWS},
+		{"UTF-8 text before wrapped token", "héllo→ " + fakeGitHub[:gh+18] + "\n" + fakeGitHub[gh+18:], "github-token", fakeGitHub},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := FindWrapped([]byte(tt.input))
+			if len(got) != 1 {
+				t.Fatalf("got %d findings, want 1: %+v", len(got), got)
+			}
+			f := got[0]
+			if f.Rule.ID != tt.rule || f.Value != tt.value {
+				t.Fatalf("got %s %q, want %s %q", f.Rule.ID, f.Value, tt.rule, tt.value)
+			}
+		})
+	}
+}
+
+func TestFindWrappedOffsets(t *testing.T) {
+	gh := len("ghp_")
+	prefix := "héllo→ " // 9 runes, more bytes
+	first, second := fakeGitHub[:gh+18], fakeGitHub[gh+18:]
+	tests := []struct {
+		name     string
+		input    string
+		sep      string
+		tokenOff int // byte offset in input where the token starts
+	}{
+		{"LF", prefix + first + "\n" + second, "\n", len(prefix)},
+		{"CRLF", prefix + first + "\r\n" + second, "\r\n", len(prefix)},
+		{"JSON newline", `{"a":"x","t":"` + first + `\n` + second + `"}`, `\n`, len(`{"a":"x","t":"`)},
+		{"JSON CRLF", `{"t":"` + first + `\r\n` + second + `"}`, `\r\n`, len(`{"t":"`)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := []byte(tt.input)
+			got := FindWrapped(data)
+			if len(got) != 1 {
+				t.Fatalf("got %d findings, want 1: %+v", len(got), got)
+			}
+			f := got[0]
+			wantStart := tt.tokenOff
+			wantEnd := wantStart + len(fakeGitHub) + len(tt.sep)
+			if f.Value != fakeGitHub {
+				t.Errorf("Value = %q, want %q", f.Value, fakeGitHub)
+			}
+			if f.Start != wantStart || f.End != wantEnd {
+				t.Fatalf("offsets = [%d:%d], want [%d:%d]", f.Start, f.End, wantStart, wantEnd)
+			}
+			if want := first + tt.sep + second; string(data[f.Start:f.End]) != want {
+				t.Errorf("span = %q, want %q", data[f.Start:f.End], want)
+			}
+		})
+	}
+}
+
+func TestFindWrappedLeavesOrdinaryFindings(t *testing.T) {
+	// A complete token and a separate wrapped token of the same rule both exist.
+	other := "gh" + "p_" + rep("Z9y8", 9)
+	data := "first=" + fakeGitHub + "\nsecond=" + other[:22] + "\n" + other[22:]
+	ordinary := FindLine([]byte(data))
+	if len(ordinary) != 1 || ordinary[0].Rule.ID != "github-token" || ordinary[0].Value != fakeGitHub {
+		t.Fatalf("ordinary findings = %+v, want only the complete GitHub token", ordinary)
+	}
+	wrapped := FindWrapped([]byte(data))
+	if len(wrapped) != 1 || wrapped[0].Rule.ID != "github-token" || wrapped[0].Value != other {
+		t.Fatalf("wrapped findings = %+v, want only the wrapped GitHub token", wrapped)
+	}
+	if wrapped[0].Start != strings.Index(data, other[:22]) {
+		t.Errorf("wrapped Start = %d, want %d", wrapped[0].Start, strings.Index(data, other[:22]))
+	}
+}
+
+func TestFindWrappedNoOverlap(t *testing.T) {
+	data := "a=" + fakeGitHub + "\nb=" + fakeAWS[:4] + "\n" + fakeAWS[4:] + "\nc=" + fakeGitHub[:12] + "\n" + fakeGitHub[12:]
+	got := FindWrapped([]byte(data))
+	if len(got) != 2 {
+		t.Fatalf("got %d findings, want 2: %+v", len(got), got)
+	}
+	for i, f := range got {
+		if f.Start < 0 || f.End > len(data) || f.Start >= f.End {
+			t.Errorf("finding %d has bad offsets [%d:%d]", i, f.Start, f.End)
+		}
+		for _, g := range got[i+1:] {
+			if f.Start < g.End && g.Start < f.End {
+				t.Errorf("findings overlap: %+v and %+v", f, g)
+			}
+		}
+	}
+	if got[0].Rule.ID != "aws-access-key" || got[1].Rule.ID != "github-token" {
+		t.Errorf("findings not sorted by position: %+v", got)
+	}
+}
+
+func TestFindWrappedDoesNotExtendCompleteToken(t *testing.T) {
+	// Joining would turn a complete token into a longer valid match. The
+	// complete token already matched, so no wrapped finding may appear.
+	for _, next := range []string{"A1b2", "extra", "word"} {
+		data := fakeGitHub + "\n" + next
+		if got := FindWrapped([]byte(data)); len(got) != 0 {
+			t.Errorf("next=%q: got %+v, want nothing", next, got)
+		}
+	}
+}
+
+func TestFindWrappedIgnores(t *testing.T) {
+	gh := len("ghp_")
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{"complete token on second line", "clean\n" + fakeGitHub},
+		{"complete token before newline and next word", fakeGitHub + "\nA1b2A1b2"},
+		{"partial token then unrelated text", "ghp_" + rep("A1b2", 5) + "\nhello world"},
+		{"wrapped placeholder", "ghp_\n" + rep("example", 6)},
+		{"needs two LF separators", fakeGitHub[:gh+18] + "\n" + fakeGitHub[gh+18:gh+25] + "\n" + fakeGitHub[gh+25:]},
+		{"needs two JSON separators", `{"t":"` + fakeGitHub[:gh+18] + `\n` + fakeGitHub[gh+18:gh+25] + `\n` + fakeGitHub[gh+25:] + `"}`},
+		{"escaped literal backslash n", fakeGitHub[:gh+18] + `\\n` + fakeGitHub[gh+18:]},
+		{"unrelated JSONL records", `{"token":"ghp_"}` + "\n" + `{"next":"` + rep("A1b2", 9) + `"}`},
+		{"unrelated JSON fields", `{"token":"ghp_","next":"` + rep("A1b2", 9) + `"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FindWrapped([]byte(tt.input)); len(got) != 0 {
+				t.Fatalf("got %+v, want nothing", got)
+			}
+		})
+	}
+}
+
+func TestFindWrappedSizeLimit(t *testing.T) {
+	big := strings.Repeat("x", maxWrappedSize)
+	data := big + "\n" + fakeGitHub[:12] + "\n" + fakeGitHub[12:]
+	if len(data) <= maxWrappedSize {
+		t.Fatal("fixture is not larger than the limit")
+	}
+	if got := FindWrapped([]byte(data)); len(got) != 0 {
+		t.Fatalf("got %+v, want nothing for a buffer over the limit", got)
+	}
+}
+
+func TestRedactWrappedEscapedNewlineKeepsJSONValid(t *testing.T) {
+	gh := len("ghp_")
+	line := `{"type":"tool_result","token":"` + fakeGitHub[:gh+18] + `\n` + fakeGitHub[gh+18:] + `"}`
+	if !json.Valid([]byte(line)) {
+		t.Fatal("fixture is not valid JSON")
+	}
+	fs := FindWrapped([]byte(line))
+	if len(fs) != 1 {
+		t.Fatalf("got %d findings, want 1", len(fs))
+	}
+	out := string(Redact([]byte(line), fs))
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("redacted line is not valid JSON: %s", out)
+	}
+	if strings.Contains(out, "ghp_") || strings.Contains(out, "A1b2") {
+		t.Errorf("redacted line still holds the token: %s", out)
+	}
+	for _, want := range []string{"[REDACTED:github-token]", `"type":"tool_result"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("redacted line lacks %q: %s", want, out)
+		}
 	}
 }
 
@@ -177,6 +365,209 @@ func TestDiscoverSkipsAgentLoginFiles(t *testing.T) {
 	}
 }
 
+func TestFindWrappedKeywordSplit(t *testing.T) {
+	gh := len("ghp_")
+	// Split inside the keyword itself: gh<LF>p_...
+	data := "x gh\n" + fakeGitHub[2:]
+	got := FindWrapped([]byte(data))
+	if len(got) != 1 || got[0].Value != fakeGitHub || got[0].Rule.ID != "github-token" {
+		t.Fatalf("got %+v, want the wrapped GitHub token", got)
+	}
+	if got[0].Start != strings.Index(data, "gh") || got[0].End != len(data) {
+		t.Errorf("offsets = [%d:%d], want [%d:%d]", got[0].Start, got[0].End, strings.Index(data, "gh"), len(data))
+	}
+	// Split inside a JSON-escaped keyword: gh\np_...
+	jsonData := `{"t":"gh\n` + fakeGitHub[2:] + `"}`
+	if got := FindWrapped([]byte(jsonData)); len(got) != 1 || got[0].Value != fakeGitHub {
+		t.Fatalf("JSON split keyword: got %+v, want the wrapped GitHub token", got)
+	}
+	// The separator can also fall before a mid-token keyword, as in a legacy
+	// OpenAI key or the numeric user ID of a Telegram bot token.
+	legacyOpenAI := "sk-" + rep("A1b2", 5) + "T3BlbkFJ" + rep("C3d4", 5)
+	legacyData := "key=" + legacyOpenAI[:8] + "\n" + legacyOpenAI[8:]
+	got = FindWrapped([]byte(legacyData))
+	if len(got) != 1 || got[0].Rule.ID != "openai-key" || got[0].Value != legacyOpenAI {
+		t.Fatalf("legacy OpenAI split: got %+v, want %q", got, legacyOpenAI)
+	}
+	telegram := "1234567890:A" + "A" + rep("hJ5k", 8) + "x"
+	telegramData := "bot=" + telegram[:9] + "\n" + telegram[9:]
+	got = FindWrapped([]byte(telegramData))
+	if len(got) != 1 || got[0].Rule.ID != "telegram-bot-token" || got[0].Value != telegram {
+		t.Fatalf("telegram split before keyword: got %+v, want %q", got, telegram)
+	}
+	_ = gh
+}
+
+func TestFindWrappedOrdinaryDoesNotSuppressOtherRule(t *testing.T) {
+	gh := len("ghp_")
+	data := "aws=" + fakeAWS + "\ngh=" + fakeGitHub[:gh+18] + "\n" + fakeGitHub[gh+18:]
+	wrapped := FindWrapped([]byte(data))
+	if len(wrapped) != 1 || wrapped[0].Rule.ID != "github-token" || wrapped[0].Value != fakeGitHub {
+		t.Fatalf("got %+v, want the wrapped GitHub token", wrapped)
+	}
+	ordinary := FindLine([]byte(data))
+	if len(ordinary) != 1 || ordinary[0].Value != fakeAWS {
+		t.Fatalf("ordinary = %+v, want only the complete AWS key", ordinary)
+	}
+}
+
+func TestFindWrappedMultipleSameRule(t *testing.T) {
+	gh := len("ghp_")
+	other := "gh" + "p_" + rep("Z9y8", 9)
+	data := "a=" + fakeGitHub[:gh+18] + "\n" + fakeGitHub[gh+18:] + " b=" + other[:gh+18] + "\n" + other[gh+18:]
+	got := FindWrapped([]byte(data))
+	if len(got) != 2 {
+		t.Fatalf("got %d findings, want 2: %+v", len(got), got)
+	}
+	if got[0].Value != fakeGitHub || got[1].Value != other {
+		t.Errorf("values = %q, %q", got[0].Value, got[1].Value)
+	}
+	if got[0].End > got[1].Start {
+		t.Errorf("findings overlap: %+v, %+v", got[0], got[1])
+	}
+}
+
+func TestFindWrappedAdjacentCandidates(t *testing.T) {
+	gh := len("ghp_")
+	// One line holds the end of token A and the start of token B. Both
+	// candidates cross different separators and their windows overlap.
+	data := fakeGitHub[:gh+12] + "\n" + fakeGitHub[gh+12:gh+24] + fakeAWS[:3] + "\n" + fakeGitHub[gh+24:] + fakeAWS[3:]
+	// This layout does not form either token, so it must report nothing.
+	if got := FindWrapped([]byte(data)); len(got) != 0 {
+		t.Fatalf("got %+v, want nothing", got)
+	}
+	// A clean adjacent layout finds both without duplicates.
+	data = fakeGitHub[:gh+18] + "\n" + fakeGitHub[gh+18:] + "\n" + fakeAWS[:4] + "\n" + fakeAWS[4:]
+	got := FindWrapped([]byte(data))
+	if len(got) != 2 {
+		t.Fatalf("got %d findings, want 2: %+v", len(got), got)
+	}
+	for _, f := range got {
+		if f.Rule.ID == "github-token" && f.Value != fakeGitHub {
+			t.Errorf("bad github value %q", f.Value)
+		}
+		if f.Rule.ID == "aws-access-key" && f.Value != fakeAWS {
+			t.Errorf("bad aws value %q", f.Value)
+		}
+	}
+}
+
+func TestFindWrappedCompleteTokenNotExtendedBackward(t *testing.T) {
+	for _, input := range []string{
+		"word=\n" + fakeGitHub,
+		"ghp\n" + fakeGitHub,
+		"x" + fakeAWS + "\n" + fakeGitHub,
+	} {
+		if got := FindWrapped([]byte(input)); len(got) != 0 {
+			t.Errorf("input %q: got %+v, want nothing", input, got)
+		}
+	}
+}
+
+func TestNewlineSeparatorsBackslashRuns(t *testing.T) {
+	tests := []struct {
+		input string
+		want  [][2]int
+	}{
+		{"a\\nb", [][2]int{{1, 3}}},
+		{"a\\\\nb", nil},
+		{"a\\\\\\nb", [][2]int{{3, 5}}},
+		{"a\\r\\nb", [][2]int{{1, 5}}},
+		{"a\\\\r\\\\nb", nil},
+		{"a\\rb", nil},
+		{"a\r\nb", [][2]int{{1, 3}}},
+	}
+	for _, tt := range tests {
+		got := newlineSeparators([]byte(tt.input))
+		if len(got) != len(tt.want) {
+			t.Errorf("%q: got %v, want %v", tt.input, got, tt.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != tt.want[i] {
+				t.Errorf("%q: got %v, want %v", tt.input, got, tt.want)
+			}
+		}
+	}
+}
+
+func TestFindWrappedOddBackslashRunDoesNotRebuild(t *testing.T) {
+	gh := len("ghp_")
+	// Three backslashes before n: the last backslash starts a JSON newline,
+	// but the first two stay in the joined text, so the token is not valid.
+	data := fakeGitHub[:gh+18] + `\\\n` + fakeGitHub[gh+18:]
+	if got := FindWrapped([]byte(data)); len(got) != 0 {
+		t.Fatalf("got %+v, want nothing", got)
+	}
+}
+
+func TestRedactWrappedPreservesSurroundingText(t *testing.T) {
+	gh := len("ghp_")
+	first, second := fakeGitHub[:gh+18], fakeGitHub[gh+18:]
+	tests := []struct {
+		name, input, want string
+	}{
+		{"LF", "before=" + first + "\n" + second + " after", "before=[REDACTED:github-token] after"},
+		{"CRLF", "before=" + first + "\r\n" + second + " after", "before=[REDACTED:github-token] after"},
+		{"JSON newline", `{"a":"1","t":"` + first + `\n` + second + `","b":"x"}`, `{"a":"1","t":"[REDACTED:github-token]","b":"x"}`},
+		{"JSON CRLF", `{"t":"` + first + `\r\n` + second + `"}`, `{"t":"[REDACTED:github-token]"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := FindWrapped([]byte(tt.input))
+			if len(fs) != 1 {
+				t.Fatalf("got %d findings, want 1", len(fs))
+			}
+			if got := string(Redact([]byte(tt.input), fs)); got != tt.want {
+				t.Errorf("Redact = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+var benchSink []Finding
+
+func benchInputs() []struct {
+	name string
+	data []byte
+} {
+	gh := len("ghp_")
+	wrapped := func(s string) string { return s[:len(s)/2] + "\n" + s[len(s)/2:] }
+	wrappedToken := wrapped(fakeGitHub)
+	pad := func(s string, n int) string {
+		if len(s) >= n {
+			return s[:n]
+		}
+		return s + strings.Repeat("a", n-len(s))
+	}
+	line := "some ordinary log line with words and numbers 12345\n"
+	return []struct {
+		name string
+		data []byte
+	}{
+		{"plain_text_no_separators", []byte(strings.Repeat("ordinary log text without any newline characters 12345 ", 1200)[:maxWrappedSize])},
+		{"many_physical_newlines", []byte(strings.Repeat(line, maxWrappedSize/len(line)))},
+		{"dense_json_escaped_newlines", []byte(strings.Repeat(`foo\n`, maxWrappedSize/5))},
+		{"dense_keywords_and_separators", []byte(strings.Repeat("ghp_\n", maxWrappedSize/5))},
+		{"wrapped_token_near_end", []byte(strings.Repeat(line, maxWrappedSize/len(line)-3) + "value=" + wrappedToken)},
+		{"near_size_limit", []byte(pad("a", maxWrappedSize-len(wrappedToken)) + wrappedToken)},
+		{"multiple_wrapped_tokens", []byte(wrapped(fakeGitHub) + "\n" + wrapped(fakeAWS) + "\n" + wrapped(fakeGitHub[:gh+18]+"Z9y8"+fakeGitHub[gh+22:]) + "\n" + wrapped(fakeAWS))},
+	}
+}
+
+func BenchmarkFindWrapped(b *testing.B) {
+	for _, in := range benchInputs() {
+		data := in.data
+		b.Run(in.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(data)))
+			for i := 0; i < b.N; i++ {
+				benchSink = FindWrapped(data)
+			}
+		})
+	}
+}
+
 func write(t *testing.T, dir, name, body string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -214,6 +605,28 @@ func TestFindMatchesWholeLine(t *testing.T) {
 			got, want := rules[i].find([]byte(line)), rules[i].Re.FindAllSubmatchIndex([]byte(line), -1)
 			if !slices.EqualFunc(got, want, slices.Equal[[]int]) {
 				t.Fatalf("%s: windows found %v, whole line %v", d.ID, got, want)
+			}
+		}
+	}
+}
+
+func TestKeywordsInMatchesPlainSearch(t *testing.T) {
+	var all []string
+	for _, r := range rules {
+		all = append(all, r.Keywords...)
+	}
+	rnd := rand.New(rand.NewSource(1))
+	for n := 0; n < 20000; n++ {
+		var text string
+		for i := rnd.Intn(6); i > 0; i-- {
+			k := all[rnd.Intn(len(all))]
+			from := rnd.Intn(2) * rnd.Intn(len(k)) // whole keywords and cut ones, also next to each other
+			text += k[from:] + "x "[:rnd.Intn(3)]
+		}
+		present := keywordsIn([]byte(text))
+		for _, k := range all {
+			if got, want := present.any([]string{k}), strings.Contains(text, k); got != want {
+				t.Fatalf("keyword %q in %q: got %v, want %v", k, text, got, want)
 			}
 		}
 	}

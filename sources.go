@@ -16,6 +16,21 @@ type File struct {
 	Size  int64
 }
 
+// ReadError records a file or folder that could not be read.
+type ReadError struct {
+	Path string
+	Err  error
+}
+
+// reason is the error without the full path, which holds the username.
+func (e ReadError) reason() string {
+	var pe *fs.PathError
+	if errors.As(e.Err, &pe) {
+		return pe.Err.Error()
+	}
+	return e.Err.Error()
+}
+
 // skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
@@ -44,13 +59,21 @@ func expandPath(home, p string) string {
 // Discover lists the text files under every source that exists. extra are
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
-	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra, func(string) {})
+	files, _ := DiscoverWithErrors(home, extra)
+	return files
 }
 
-// discover is Discover with its own way to expand an adapter's path. It calls
-// lost for every file or folder that exists but cannot be read.
-func discover(expand func(raw string) []string, extra []string, lost func(path string)) []File {
+// DiscoverWithErrors lists the text files under every source that exists and
+// reports paths that could not be read (including missing --path entries).
+// Missing adapter folders and files deleted mid-walk are not errors.
+func DiscoverWithErrors(home string, extra []string) ([]File, []ReadError) {
+	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra)
+}
+
+// discover is DiscoverWithErrors with its own way to expand an adapter's path.
+func discover(expand func(raw string) []string, extra []string) ([]File, []ReadError) {
 	var out []File
+	var readErrs []ReadError
 	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
 		// WalkDir does not follow a link at its root, and a moved log folder is often one.
@@ -64,8 +87,10 @@ func discover(expand func(raw string) []string, extra []string, lost func(path s
 		}
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				lost(p)
-				return nil // unreadable entries are skipped, not fatal
+				if !os.IsNotExist(err) {
+					readErrs = append(readErrs, ReadError{Path: p, Err: err})
+				}
+				return nil
 			}
 			if d.IsDir() {
 				if d.Name() == "node_modules" || d.Name() == ".git" {
@@ -77,7 +102,13 @@ func discover(expand func(raw string) []string, extra []string, lost func(path s
 				return nil
 			}
 			info, err := d.Info()
-			if err != nil || info.Size() == 0 || seen[p] {
+			if err != nil {
+				if !os.IsNotExist(err) {
+					readErrs = append(readErrs, ReadError{Path: p, Err: err})
+				}
+				return nil
+			}
+			if info.Size() == 0 || seen[p] {
 				return nil
 			}
 			seen[p] = true
@@ -89,19 +120,24 @@ func discover(expand func(raw string) []string, extra []string, lost func(path s
 		for _, raw := range a.Paths {
 			for _, expanded := range expand(raw) {
 				for _, p := range matchPath(expanded) {
-					if _, err := os.Stat(p); err == nil {
+					_, err := os.Stat(p)
+					if err == nil {
 						add(a.Name, p, a.Skip)
-					} else if !errors.Is(err, fs.ErrNotExist) {
-						lost(p)
+					} else if !os.IsNotExist(err) {
+						readErrs = append(readErrs, ReadError{Path: p, Err: err})
 					}
 				}
 			}
 		}
 	}
 	for _, p := range extra {
+		if _, err := os.Stat(p); err != nil {
+			readErrs = append(readErrs, ReadError{Path: p, Err: err})
+			continue
+		}
 		add("custom", p, nil)
 	}
-	return out
+	return out, readErrs
 }
 
 // Source is one path checked by Discover and whether it exists on this machine.
