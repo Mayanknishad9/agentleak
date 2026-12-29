@@ -209,8 +209,12 @@ func runFixTo(home string, extra []string, yes, force bool, stdin io.Reader, std
 		var ans string
 		fmt.Fscanln(stdin, &ans)
 		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
-			fmt.Fprintln(stdout, "Nothing changed.")
-			return 0
+			if a == "" {
+				fmt.Fprintln(stdout, "No answer; nothing changed. Use --yes to redact without confirmation.")
+			} else {
+				fmt.Fprintln(stdout, "Nothing changed.")
+			}
+			return 1
 		}
 	}
 	now := time.Now()
