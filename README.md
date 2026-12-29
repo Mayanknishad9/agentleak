@@ -151,6 +151,8 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 
 **Line wraps.** `scan` also finds a fixed-prefix token split by one line wrap: a real LF or CRLF between two lines, or a JSON-escaped `\n` inside one line. A token that already matches is not joined to the next word. A wrapped token is redacted as one span, and a JSON line stays valid. Removing a real newline inside a token reduces the physical line count by one.
 
+**Encoded secrets.** `scan` also finds a secret inside a base64 string: text that a fixed-prefix token rule matches after decoding, such as `kubectl get secret -o yaml` output or a Basic auth header. Both the standard alphabet (`+`, `/`) and the URL-safe alphabet (`-`, `_`) work, with or without padding. Decoding stops after one level. A candidate up to 64 KiB (65536 bytes) is read; a longer one is skipped whole, so a fragment of it is never reported. The report names the decoded rule and masks its value like any other finding. `fix` replaces the whole encoded string with `[REDACTED:<rule>]`, so a JSON line stays valid. `scan`, `fix` and the Claude Code plugin all use this.
+
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
 ## Safety
@@ -167,7 +169,9 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
 - Wrapped-token detection applies only to fixed-prefix token rules. It handles one newline separator, and only for records or adjacent pairs up to 64 KiB; larger records still get ordinary detection. A `\n` sequence is treated as an escaped newline even in plain text, not only inside JSON strings.
-- Chat databases are scanned line by line, so they do not get wrapped-token detection. Secrets inside base64 strings are not detected.
+- Chat databases are scanned line by line, so they do not get wrapped-token detection. Base64 strings inside them are read.
+- Encoded secrets: only fixed-prefix token rules are applied after decoding. Nested base64 is not decoded, and a base64 string split across lines is not joined. A string that mixes the two alphabets is rejected. One secret is reported per encoded string, but the whole string is redacted. A string over 64 KiB is skipped.
+- An `=` that cannot pad a run ends the candidate, so a valid encoding followed by an extra `=` is skipped; `KEY=<value>` assignments are still read. The plugin reports a decodable prefix that is already complete at the end of the log, then reports the full token when the rest arrives.
 - If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
 - Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
 - Chat databases (Cursor, Codex, opencode) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
