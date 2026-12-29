@@ -25,7 +25,7 @@ type ReadError struct {
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
 // movedBy names the variable that moves an agent's whole folder.
-var movedBy = map[string]string{"~/.claude/": "CLAUDE_CONFIG_DIR", "~/.codex/": "CODEX_HOME"}
+var movedBy = map[string]string{"~/.claude/": "CLAUDE_CONFIG_DIR", "~/.codex/": "CODEX_HOME", "~/.grok/": "GROK_HOME"}
 
 // expandPaths is expandPath plus the same path in the agent's moved folder.
 func expandPaths(home, raw string) []string {

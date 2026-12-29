@@ -1,0 +1,9 @@
+id: grok-cli
+name: Grok CLI
+homepage: https://github.com/xai-org/grok-build
+paths:
+  - ~/.grok/sessions
+  - ~/.grok/logs
+skip:
+  - session_search.sqlite
+  - mcp_credentials.json

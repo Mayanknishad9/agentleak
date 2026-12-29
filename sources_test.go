@@ -77,6 +77,34 @@ func TestSourcesDeduplicatesDefaultMovedDir(t *testing.T) {
 	}
 }
 
+func TestSourcesGrokHome(t *testing.T) {
+	home := t.TempDir()
+	grokHome := t.TempDir()
+	t.Setenv("GROK_HOME", grokHome)
+
+	sessions := filepath.Join(grokHome, "sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Sources(home)
+	var sawDefault, sawMoved bool
+	for _, s := range got {
+		if s.Agent != "Grok CLI" {
+			continue
+		}
+		if s.Path == filepath.Join(home, ".grok", "sessions") && !s.Found {
+			sawDefault = true
+		}
+		if s.Path == sessions && s.Found {
+			sawMoved = true
+		}
+	}
+	if !sawDefault || !sawMoved {
+		t.Errorf("saw default=%v, moved=%v; want both", sawDefault, sawMoved)
+	}
+}
+
 func TestSourcesGlobAndCodexHome(t *testing.T) {
 	home := t.TempDir()
 	codexHome := t.TempDir()

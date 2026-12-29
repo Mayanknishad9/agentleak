@@ -51,6 +51,25 @@ func TestSnapshotIsReportedNotRedacted(t *testing.T) {
 	}
 }
 
+func TestGrokRewindSnapshotIsReportedNotRedacted(t *testing.T) {
+	home := t.TempDir()
+	p := writeLog(t, filepath.Join(home, ".grok", "sessions", "project", "session", "rewind_points.jsonl"), "TOKEN="+fakeToken())
+	before, _ := os.ReadFile(p)
+	leaks, _, _ := Scan(Discover(home, nil))
+	if len(leaks) != 1 {
+		t.Fatalf("got %d leaks, want 1", len(leaks))
+	}
+	if _, err := RedactFile(p); !errors.Is(err, errSnapshot) {
+		t.Errorf("err = %v, want errSnapshot", err)
+	}
+	if code := runFix(home, nil, true, true); code != 1 {
+		t.Errorf("fix exit = %d, want 1: the secret is still on disk", code)
+	}
+	if after, _ := os.ReadFile(p); string(after) != string(before) {
+		t.Errorf("rewind snapshot changed:\ngot  %q\nwant %q", after, before)
+	}
+}
+
 func TestFixReportsSkippedFiles(t *testing.T) {
 	home := t.TempDir()
 	writeLog(t, filepath.Join(home, ".claude", "projects", "p", "s.jsonl"), fakeToken())

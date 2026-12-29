@@ -121,7 +121,7 @@ Rotate them, then close the session and run "agentleak fix".
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
-| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and marks each as `found` or `not found`. |
+| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`, and marks each as `found` or `not found`. |
 | `agentleak rules` | Lists the detection rules and their severity. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
@@ -140,6 +140,7 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 | Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log`, and the chat database (`thread_history_*.sqlite`) |
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
 | Gemini CLI | `~/.gemini/tmp` |
+| Grok CLI | `~/.grok/sessions`, `~/.grok/logs` |
 | Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
 | Cline / Roo | `~/.cline/data/tasks` |
 | opencode | `~/.local/share/opencode/storage`, and the chat database (`opencode*.db`) |
@@ -170,7 +171,8 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 - Wrapped-token detection applies only to fixed-prefix token rules. It handles one newline separator, and only for records or adjacent pairs up to 64 KiB; larger records still get ordinary detection. A `\n` sequence is treated as an escaped newline even in plain text, not only inside JSON strings.
 - Chat databases are scanned line by line, so they do not get wrapped-token detection. Secrets inside base64 strings are not detected.
 - If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
-- Claude Code's `file-history` is scanned but not redacted: `/rewind` restores your files from it, so a redacted copy would overwrite the real file.
+- Claude Code's `file-history` and Grok CLI's `rewind_points.jsonl` are scanned but not redacted: `/rewind` restores your files from them, so a redacted copy would overwrite the real file.
+- Grok CLI's search database (`sessions/session_search.sqlite`) is not scanned.
 - Chat databases (Cursor, Codex, opencode, Goose) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - UTF-16 files without a byte order mark are taken for binary files and skipped.
 - Codex's diagnostic database (`logs_*.sqlite`) is not scanned.
