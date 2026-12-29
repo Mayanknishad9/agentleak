@@ -39,3 +39,16 @@ func TestFixDeclinedExitsOne(t *testing.T) {
 		})
 	}
 }
+
+func TestFixAcceptedExitsZeroAndRedacts(t *testing.T) {
+	home := t.TempDir()
+	p := writeLog(t, filepath.Join(home, "log.txt"), "TOKEN="+fakeToken()+"\n")
+	var out, errOut bytes.Buffer
+	code := runFixTo(home, []string{p}, false, true, strings.NewReader("y\n"), &out, &errOut)
+	if code != 0 {
+		t.Errorf("fix exit = %d, want 0; output: %s", code, out.String())
+	}
+	if got, _ := os.ReadFile(p); strings.Contains(string(got), fakeToken()) {
+		t.Errorf("token still present after accepting: %q", got)
+	}
+}
