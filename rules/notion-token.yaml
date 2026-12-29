@@ -1,0 +1,17 @@
+id: notion-token
+name: Notion integration token
+severity: high
+description: A Notion integration token, which can read and write every page and database shared with the integration.
+keywords: ['ntn_']
+token: true
+pattern: 'ntn_[A-Za-z0-9]{40,50}\b'
+examples:
+  match:
+    - text: 'NOTION_TOKEN=ntn${}_${rep:a1B2c3:8}'
+      secret: 'ntn${}_${rep:a1B2c3:8}'
+    - text: '{"output":"Authorization: Bearer ntn${}_${rep:Zx9Q:11}"}'
+      secret: 'ntn${}_${rep:Zx9Q:11}'
+  ignore:
+    - 'NOTION_TOKEN=ntn_your_token_here'
+    - 'the ntn_ prefix marks a Notion integration token'
+    - 'NOTION_TOKEN=secret_${rep:a1B2:9}'

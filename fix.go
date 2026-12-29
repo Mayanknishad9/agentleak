@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// errSnapshot is returned by RedactFile for a Claude Code file snapshot.
+// errSnapshot is returned by RedactFile for a file snapshot that /rewind can restore.
 var errSnapshot = errors.New("/rewind restores your files from it, so a redacted copy would overwrite the real file. Delete it if you don't need to rewind that session")
 
 // reportOnly returns why a file is scanned but never rewritten, or nil.
@@ -19,7 +19,7 @@ func reportOnly(path string) error {
 	if isChatDB(path) {
 		return errDatabase
 	}
-	if strings.Contains(filepath.ToSlash(path), "/file-history/") {
+	if strings.Contains(filepath.ToSlash(path), "/file-history/") || strings.EqualFold(filepath.Base(path), "rewind_points.jsonl") {
 		return errSnapshot
 	}
 	return nil

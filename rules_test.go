@@ -19,11 +19,14 @@ var (
 	fakeAWS       = "AK" + "IA" + "QWERTYUIOPASDFGH" // 16 chars after the prefix
 	fakeAnthropic = "sk-" + "ant-api03-" + rep("Zx9_", 10)
 	fakeOpenAI    = "sk-" + "proj-" + rep("Ab3d", 12)
+	fakeXai       = "xa" + "i-" + rep("Ab3d", 20)
 	fakeGoogle    = "AI" + "za" + rep("Sy7Q", 8) + "abc" // 35 chars after the prefix
 	fakeSlack     = "xo" + "xb-" + "1234567890-" + rep("aB3", 6)
 	fakeStripe    = "sk" + "_live_" + rep("4eC3", 6)
 	fakeKubeTok   = rep("eyJhbGciOiJSUzI1NiIsImtpZCI6", 2)
 	fakeKey       = "-----BEGIN " + "RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEA" + rep("q8", 20) + "\\n" + rep("Zz", 30) + "\\n-----END RSA PRIVATE KEY-----"
+	fakeDockerPAT = "dck" + "r_pat_" + rep("Ab3_-xY9z", 3)
+	fakeDockerOAT = "dck" + "r_oat_" + rep("Qw7-_z9K", 4)
 )
 
 func TestFindLine(t *testing.T) {
@@ -37,6 +40,7 @@ func TestFindLine(t *testing.T) {
 		{"aws key id", `export AWS_ACCESS_KEY_ID=` + fakeAWS, "aws-access-key", fakeAWS},
 		{"anthropic key", `ANTHROPIC_API_KEY=` + fakeAnthropic, "anthropic-key", fakeAnthropic},
 		{"openai project key", `"OPENAI_API_KEY": "` + fakeOpenAI + `"`, "openai-key", fakeOpenAI},
+		{"xai api key", `XAI_API_KEY=` + fakeXai, "xai-key", fakeXai},
 		{"google api key", `key=` + fakeGoogle + `&q=1`, "google-api-key", fakeGoogle},
 		{"slack bot token", fakeSlack, "slack-token", fakeSlack},
 		{"stripe live key", `sk=` + fakeStripe, "stripe-key", fakeStripe},
@@ -46,6 +50,9 @@ func TestFindLine(t *testing.T) {
 		{"token right after an escaped newline", `{"output":"env\n` + fakeGitHub + `\nok"}`, "github-token", fakeGitHub},
 		{"aws key after an escaped tab", `{"o":"id\t` + fakeAWS + `"}`, "aws-access-key", fakeAWS},
 		{"kubeconfig token in escaped quotes", `{"o":"    token: \"` + fakeKubeTok + `\""}`, "kubeconfig-credential", fakeKubeTok},
+		{"docker hub personal token", `DOCKERHUB_TOKEN=` + fakeDockerPAT, "docker-hub-token", fakeDockerPAT},
+		{"docker hub organization token", `DOCKERHUB_TOKEN=` + fakeDockerOAT, "docker-hub-token", fakeDockerOAT},
+		{"short docker hub token is not matched", `DOCKERHUB_TOKEN=dckr_pat_` + rep("Ab3_-xY9z", 2), "", ""},
 		{"token glued to a word is not matched", `xyz` + fakeGitHub, "", ""},
 		{"placeholder is ignored", `export OPENAI_API_KEY=sk-proj-your-key-goes-here-example-xxxxxxxxxxxxxxxxxxxxxxxx`, "", ""},
 		{"git sha is not a secret", `commit 9f8184f3c2a1b0e7d6c5b4a39281706f5e4d3c2b`, "", ""},

@@ -24,8 +24,16 @@ type ReadError struct {
 // skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
-// movedBy names the variable that moves an agent's whole folder.
-var movedBy = map[string]string{"~/.claude/": "CLAUDE_CONFIG_DIR", "~/.codex/": "CODEX_HOME"}
+// movedBy names the variable that moves an agent's whole folder. XDG_DATA_HOME
+// replaces ~/.local/share rather than the agent's folder inside it, so the rest
+// of the path is kept.
+var movedBy = map[string]string{
+	"~/.claude/":      "CLAUDE_CONFIG_DIR",
+	"~/.codex/":       "CODEX_HOME",
+	"~/.copilot/":     "COPILOT_HOME",
+	"~/.grok/":        "GROK_HOME",
+	"~/.local/share/": "XDG_DATA_HOME",
+}
 
 // expandPaths is expandPath plus the same path in the agent's moved folder.
 func expandPaths(home, raw string) []string {

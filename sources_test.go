@@ -77,6 +77,34 @@ func TestSourcesDeduplicatesDefaultMovedDir(t *testing.T) {
 	}
 }
 
+func TestSourcesGrokHome(t *testing.T) {
+	home := t.TempDir()
+	grokHome := t.TempDir()
+	t.Setenv("GROK_HOME", grokHome)
+
+	sessions := filepath.Join(grokHome, "sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Sources(home)
+	var sawDefault, sawMoved bool
+	for _, s := range got {
+		if s.Agent != "Grok CLI" {
+			continue
+		}
+		if s.Path == filepath.Join(home, ".grok", "sessions") && !s.Found {
+			sawDefault = true
+		}
+		if s.Path == sessions && s.Found {
+			sawMoved = true
+		}
+	}
+	if !sawDefault || !sawMoved {
+		t.Errorf("saw default=%v, moved=%v; want both", sawDefault, sawMoved)
+	}
+}
+
 func TestSourcesGlobAndCodexHome(t *testing.T) {
 	home := t.TempDir()
 	codexHome := t.TempDir()
@@ -101,5 +129,49 @@ func TestSourcesGlobAndCodexHome(t *testing.T) {
 	}
 	if !sawMatchedDB {
 		t.Errorf("missing matched CODEX_HOME db entry %s", db)
+	}
+}
+
+func TestSourcesFollowsCopilotHome(t *testing.T) {
+	home := t.TempDir()
+	copilotHome := t.TempDir()
+	t.Setenv("COPILOT_HOME", copilotHome)
+
+	logFile := writeLog(t, filepath.Join(copilotHome, "session-state", "session.jsonl"), "stub")
+	writeLog(t, filepath.Join(copilotHome, "logs", "auth.json"), "stub")
+
+	var sawLog, sawLogin bool
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "Copilot CLI" && f.Path == logFile {
+			sawLog = true
+		}
+		if strings.HasSuffix(f.Path, string(filepath.Separator)+"auth.json") {
+			sawLogin = true
+		}
+	}
+	if !sawLog {
+		t.Errorf("missing COPILOT_HOME log %s", logFile)
+	}
+	if sawLogin {
+		t.Errorf("login file in COPILOT_HOME was not skipped")
+	}
+}
+
+func TestSourcesFollowsXDGDataHome(t *testing.T) {
+	home := t.TempDir()
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+
+	// XDG_DATA_HOME replaces ~/.local/share, so opencode's folder must survive.
+	store := writeLog(t, filepath.Join(dataHome, "opencode", "storage", "part.json"), "stub")
+
+	var sawStore bool
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "opencode" && f.Path == store {
+			sawStore = true
+		}
+	}
+	if !sawStore {
+		t.Errorf("missing XDG_DATA_HOME log %s", store)
 	}
 }

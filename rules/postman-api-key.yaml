@@ -1,0 +1,15 @@
+id: postman-api-key
+name: Postman API key
+severity: high
+description: A Postman API key, which gives access to the Postman data its owner can reach.
+keywords: ['PMAK-']
+token: true
+pattern: 'PMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}\b'
+examples:
+  match:
+    - text: 'X-API-Key: PM${}AK-${rep:a1b2:6}-${rep:c3:17}'
+      secret: 'PM${}AK-${rep:a1b2:6}-${rep:c3:17}'
+  ignore:
+    - 'POSTMAN_API_KEY=PMAK-your-api-key-here'
+    - 'X-API-Key: PM${}AK-${rep:a1b2:6}-${rep:c3:16}'
+    - 'X-API-Key: PM${}AK-${rep:a1b2:6}-${rep:c3:18}'

@@ -41,6 +41,10 @@ var chatDBs = map[string][]string{
 		`SELECT payload FROM session_inbox`,
 		`SELECT output FROM job`,
 	},
+	"sessions.db": { // Goose
+		`SELECT content_json FROM messages`,
+		`SELECT content_json FROM thread_messages`,
+	},
 }
 
 // chatQueries returns the queries for a chat database, or nil for other files.
