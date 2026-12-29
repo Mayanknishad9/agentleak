@@ -24,6 +24,8 @@ var (
 	fakeStripe    = "sk" + "_live_" + rep("4eC3", 6)
 	fakeKubeTok   = rep("eyJhbGciOiJSUzI1NiIsImtpZCI6", 2)
 	fakeKey       = "-----BEGIN " + "RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEA" + rep("q8", 20) + "\\n" + rep("Zz", 30) + "\\n-----END RSA PRIVATE KEY-----"
+	fakeDockerPAT = "dck" + "r_pat_" + rep("Ab3_-xY9z", 3)
+	fakeDockerOAT = "dck" + "r_oat_" + rep("Qw7-_z9K", 4)
 )
 
 func TestFindLine(t *testing.T) {
@@ -46,6 +48,9 @@ func TestFindLine(t *testing.T) {
 		{"token right after an escaped newline", `{"output":"env\n` + fakeGitHub + `\nok"}`, "github-token", fakeGitHub},
 		{"aws key after an escaped tab", `{"o":"id\t` + fakeAWS + `"}`, "aws-access-key", fakeAWS},
 		{"kubeconfig token in escaped quotes", `{"o":"    token: \"` + fakeKubeTok + `\""}`, "kubeconfig-credential", fakeKubeTok},
+		{"docker hub personal token", `DOCKERHUB_TOKEN=` + fakeDockerPAT, "docker-hub-token", fakeDockerPAT},
+		{"docker hub organization token", `DOCKERHUB_TOKEN=` + fakeDockerOAT, "docker-hub-token", fakeDockerOAT},
+		{"short docker hub token is not matched", `DOCKERHUB_TOKEN=dckr_pat_` + rep("Ab3_-xY9z", 2), "", ""},
 		{"token glued to a word is not matched", `xyz` + fakeGitHub, "", ""},
 		{"placeholder is ignored", `export OPENAI_API_KEY=sk-proj-your-key-goes-here-example-xxxxxxxxxxxxxxxxxxxxxxxx`, "", ""},
 		{"git sha is not a secret", `commit 9f8184f3c2a1b0e7d6c5b4a39281706f5e4d3c2b`, "", ""},
