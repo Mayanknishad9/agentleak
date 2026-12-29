@@ -62,7 +62,7 @@ func TestGrokRewindSnapshotIsReportedNotRedacted(t *testing.T) {
 	if _, err := RedactFile(p); !errors.Is(err, errSnapshot) {
 		t.Errorf("err = %v, want errSnapshot", err)
 	}
-	if code := runFix(home, nil, true, true); code != 1 {
+	if code := runFix(home, nil, false, true, true); code != 1 {
 		t.Errorf("fix exit = %d, want 1: the secret is still on disk", code)
 	}
 	if after, _ := os.ReadFile(p); string(after) != string(before) {
