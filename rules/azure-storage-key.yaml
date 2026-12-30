@@ -2,6 +2,7 @@ id: azure-storage-key
 name: Azure storage account key
 severity: high
 description: A storage account key from an Azure connection string, which reads and writes every blob, file, queue and table in the account.
+rotate_url: https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage
 keywords: ['AccountKey=']
 pattern: 'AccountKey=([A-Za-z0-9+/]{86}==)'
 secret_group: 1

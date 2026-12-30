@@ -2,6 +2,7 @@ id: sendgrid-key
 name: SendGrid API key
 severity: medium
 description: A SendGrid API key.
+rotate_url: https://www.twilio.com/docs/sendgrid/api-reference/api-keys/delete-api-keys
 keywords: ['SG.']
 token: true
 pattern: 'SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{42}(?:[A-Za-z0-9_]\b|-)'

@@ -2,6 +2,7 @@ id: rubygems-key
 name: RubyGems API key
 severity: high
 description: A RubyGems API key, which can publish gems.
+rotate_url: https://guides.rubygems.org/api-key-scopes/
 keywords: ['rubygems_']
 token: true
 pattern: 'rubygems_[0-9a-f]{48}\b'

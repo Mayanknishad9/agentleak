@@ -65,6 +65,17 @@ func TestServeGuards(t *testing.T) {
 		t.Fatalf("leaks = %+v", res.Leaks)
 	}
 
+	if got := res.Leaks[0].RotateURL; !strings.HasPrefix(got, "https://docs.github.com/") {
+		t.Fatalf("dashboard API lost provider URL: %q", got)
+	}
+	page := do("GET", "/", good, "", "", "").Body.String()
+	for _, required := range []string{`rotationLink(l.rotate_url)`, `target: "_blank"`,
+		`rel: "noopener noreferrer"`, `referrerpolicy: "no-referrer"`} {
+		if !strings.Contains(page, required) {
+			t.Fatalf("dashboard missing %q", required)
+		}
+	}
+
 	// The file was just written, so it counts as in use unless forced.
 	body := `{"fingerprints":["` + res.Leaks[0].Fingerprint + `"]}`
 	w = do("POST", "/api/fix", good, s.token, "application/json", body)

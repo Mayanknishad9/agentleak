@@ -2,6 +2,7 @@ id: docker-hub-token
 name: Docker Hub access token
 severity: high
 description: A Docker Hub personal or organization access token.
+rotate_url: https://docs.docker.com/security/access-tokens/
 keywords: ['dckr_pat_', 'dckr_oat_']
 token: true
 pattern: 'dckr_(?:pat|oat)_[A-Za-z0-9_-]{27,}'

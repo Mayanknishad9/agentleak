@@ -2,6 +2,7 @@ id: huggingface-token
 name: Hugging Face token
 severity: medium
 description: A Hugging Face user access token.
+rotate_url: https://huggingface.co/docs/hub/security-tokens
 keywords: ['hf_']
 token: true
 pattern: 'hf_[A-Za-z]{34,}\b'

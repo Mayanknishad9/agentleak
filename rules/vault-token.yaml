@@ -2,6 +2,7 @@ id: vault-token
 name: HashiCorp Vault token
 severity: critical
 description: A Vault service or batch token, which grants whatever its policies allow.
+rotate_url: https://developer.hashicorp.com/vault/docs/concepts/tokens
 keywords: ['hvs.', 'hvb.']
 token: true
 pattern: 'hv[sb]\.[A-Za-z0-9_-]{24,}'

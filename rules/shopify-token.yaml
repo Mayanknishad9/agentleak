@@ -2,6 +2,7 @@ id: shopify-token
 name: Shopify access token
 severity: high
 description: A Shopify access token, which reads and changes a shop, or an app's shared secret.
+rotate_url: https://shopify.dev/docs/apps/build/authentication-authorization/legacy/admin-custom-apps
 keywords: ['shpat_', 'shpca_', 'shppa_', 'shpss_']
 token: true
 pattern: '\bshp(?:at|ca|pa|ss)_[0-9a-f]{32}\b'

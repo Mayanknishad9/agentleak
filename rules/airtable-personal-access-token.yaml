@@ -2,6 +2,7 @@ id: airtable-personal-access-token
 name: Airtable personal access token
 severity: high
 description: An Airtable personal access token was found in the content.
+rotate_url: https://support.airtable.com/articles/9934989703-creating-personal-access-tokens
 keywords: ['pat']
 # An Airtable personal access token is a `pat` prefix and a 14-character identifier (17
 # characters) joined by a dot to a 64-character hex secret, so the dot
