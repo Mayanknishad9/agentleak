@@ -15,7 +15,7 @@ func TestScanMissingExtraPathIsError(t *testing.T) {
 	missing := filepath.Join(home, "no-such-folder")
 
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, []string{missing}, false, &out, &errOut)
+	code := runScanTo(home, []string{missing}, false, false, &out, &errOut)
 	if code != 2 {
 		t.Fatalf("expected exit 2 for missing --path, got %d (out=%q err=%q)", code, out.String(), errOut.String())
 	}
@@ -35,7 +35,7 @@ func TestScanJSONStaysPlainListOnReadError(t *testing.T) {
 	missing := filepath.Join(home, "missing-dir")
 
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, []string{missing}, true, &out, &errOut)
+	code := runScanTo(home, []string{missing}, false, true, &out, &errOut)
 	if code != 2 {
 		t.Fatalf("expected exit 2, got %d", code)
 	}
@@ -61,7 +61,7 @@ func TestScanSecretsAndReadErrorReturnsExit1(t *testing.T) {
 	missing := filepath.Join(home, "does-not-exist")
 
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, []string{logFile, missing}, false, &out, &errOut)
+	code := runScanTo(home, []string{logFile, missing}, false, false, &out, &errOut)
 	if code != 1 {
 		t.Fatalf("expected exit 1 when secrets are found alongside read error, got %d", code)
 	}
@@ -109,7 +109,7 @@ func TestScanUnreadableFilePermissionUnix(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(secretLog, 0o600) })
 
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, []string{secretLog}, false, &out, &errOut)
+	code := runScanTo(home, []string{secretLog}, false, false, &out, &errOut)
 	if code != 2 {
 		t.Fatalf("expected exit 2 for unreadable file, got %d (out=%q err=%q)", code, out.String(), errOut.String())
 	}
@@ -123,7 +123,7 @@ func TestFixWarnsAndExits2OnReadError(t *testing.T) {
 	missing := filepath.Join(home, "missing.log")
 
 	var out, errOut bytes.Buffer
-	code := runFixTo(home, []string{missing}, true, false, strings.NewReader(""), &out, &errOut)
+	code := runFixTo(home, []string{missing}, false, true, false, strings.NewReader(""), &out, &errOut)
 	if code != 2 {
 		t.Fatalf("expected exit 2 from fix on unreadable --path, got %d", code)
 	}
@@ -138,7 +138,7 @@ func TestFixWarnsAndExits2OnReadError(t *testing.T) {
 func TestMissingAdapterFoldersAreNotErrors(t *testing.T) {
 	home := t.TempDir()
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, nil, false, &out, &errOut)
+	code := runScanTo(home, nil, false, false, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("expected exit 0 with empty home, got %d (err=%q)", code, errOut.String())
 	}

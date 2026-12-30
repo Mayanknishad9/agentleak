@@ -1,0 +1,16 @@
+id: vault-token
+name: HashiCorp Vault token
+severity: critical
+description: A Vault service or batch token, which grants whatever its policies allow.
+keywords: ['hvs.', 'hvb.']
+token: true
+pattern: 'hv[sb]\.[A-Za-z0-9_-]{24,}'
+examples:
+  match:
+    - text: 'VAULT_TOKEN=hvs${}.${rep:a1B2:24}'
+      secret: 'hvs${}.${rep:a1B2:24}'
+    - text: '{"client_token":"hvb${}.${rep:a1B2_c-3:20}"}'
+      secret: 'hvb${}.${rep:a1B2_c-3:20}'
+  ignore:
+    - 'for (let i = 0; i < hvs.length; i++) {}'
+    - 'export VAULT_TOKEN=hvs.<your-token>'

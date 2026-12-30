@@ -14,6 +14,9 @@ import (
 // errSnapshot is returned by RedactFile for a file snapshot that /rewind can restore.
 var errSnapshot = errors.New("/rewind restores your files from it, so a redacted copy would overwrite the real file. Delete it if you don't need to rewind that session")
 
+// errWSL is returned by RedactFile for a file in WSL.
+var errWSL = errors.New("replacing it from Windows would change its Linux owner and permissions. Run agentleak inside WSL to redact it")
+
 // reportOnly returns why a file is scanned but never rewritten, or nil.
 func reportOnly(path string) error {
 	if isChatDB(path) {
@@ -21,6 +24,9 @@ func reportOnly(path string) error {
 	}
 	if strings.Contains(filepath.ToSlash(path), "/file-history/") || strings.EqualFold(filepath.Base(path), "rewind_points.jsonl") {
 		return errSnapshot
+	}
+	if distro, _ := splitWSLPath(path); distro != "" {
+		return errWSL
 	}
 	return nil
 }

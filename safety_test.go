@@ -46,7 +46,7 @@ func TestSnapshotIsReportedNotRedacted(t *testing.T) {
 	if _, err := RedactFile(p); !errors.Is(err, errSnapshot) {
 		t.Errorf("err = %v, want errSnapshot", err)
 	}
-	if code := runFix(home, nil, true, true); code != 1 {
+	if code := runFix(home, nil, false, true, true); code != 1 {
 		t.Errorf("fix exit = %d, want 1: the secret is still on disk", code)
 	}
 }
@@ -62,7 +62,7 @@ func TestGrokRewindSnapshotIsReportedNotRedacted(t *testing.T) {
 	if _, err := RedactFile(p); !errors.Is(err, errSnapshot) {
 		t.Errorf("err = %v, want errSnapshot", err)
 	}
-	if code := runFix(home, nil, true, true); code != 1 {
+	if code := runFix(home, nil, false, true, true); code != 1 {
 		t.Errorf("fix exit = %d, want 1: the secret is still on disk", code)
 	}
 	if after, _ := os.ReadFile(p); string(after) != string(before) {
@@ -73,7 +73,7 @@ func TestGrokRewindSnapshotIsReportedNotRedacted(t *testing.T) {
 func TestFixReportsSkippedFiles(t *testing.T) {
 	home := t.TempDir()
 	writeLog(t, filepath.Join(home, ".claude", "projects", "p", "s.jsonl"), fakeToken())
-	if code := runFix(home, nil, true, false); code != 1 {
+	if code := runFix(home, nil, false, true, false); code != 1 {
 		t.Errorf("fix exit = %d, want 1 for a file written just now", code)
 	}
 }

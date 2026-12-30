@@ -13,6 +13,7 @@ func TestMain(m *testing.M) {
 	for _, v := range []string{"APPDATA", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
 		os.Unsetenv(v)
 	}
+	listDistros = func() []wslDistro { return nil }
 	os.Exit(m.Run())
 }
 
@@ -26,7 +27,7 @@ func TestFixDeclinedExitsOne(t *testing.T) {
 			home := t.TempDir()
 			p := writeLog(t, filepath.Join(home, "log.txt"), "TOKEN="+fakeToken()+"\n")
 			var out, errOut bytes.Buffer
-			code := runFixTo(home, []string{p}, false, true, strings.NewReader(tc.answer), &out, &errOut)
+			code := runFixTo(home, []string{p}, false, false, true, strings.NewReader(tc.answer), &out, &errOut)
 			if code != 1 {
 				t.Errorf("fix exit = %d, want 1; output: %s", code, out.String())
 			}
@@ -44,7 +45,7 @@ func TestFixAcceptedExitsZeroAndRedacts(t *testing.T) {
 	home := t.TempDir()
 	p := writeLog(t, filepath.Join(home, "log.txt"), "TOKEN="+fakeToken()+"\n")
 	var out, errOut bytes.Buffer
-	code := runFixTo(home, []string{p}, false, true, strings.NewReader("y\n"), &out, &errOut)
+	code := runFixTo(home, []string{p}, false, false, true, strings.NewReader("y\n"), &out, &errOut)
 	if code != 0 {
 		t.Errorf("fix exit = %d, want 0; output: %s", code, out.String())
 	}

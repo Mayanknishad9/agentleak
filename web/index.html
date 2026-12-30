@@ -61,6 +61,7 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .summary h1 { font: 400 clamp(36px, 5.4vw, 58px)/1.08 var(--serif); letter-spacing: -.025em; margin: 0 0 16px; text-wrap: balance; }
 .summary h1 .count { color: var(--crit); }
 .summary h1.clean .count { color: var(--ok); }
+.notes { list-style: none; margin: 10px 0 0; padding: 0; color: var(--muted); font-size: 14px; }
 .summary p { margin: 0 auto; max-width: 56ch; color: var(--muted); font-size: 17px; text-wrap: pretty; }
 .facts { margin-top: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; font-size: 14px; color: var(--muted); }
 .facts b { font-weight: 600; color: var(--ink); }
@@ -159,6 +160,7 @@ footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: ce
   <section class="summary" aria-labelledby="headline">
     <h1 id="headline">Reading your agent logs…</h1>
     <p id="lede">Looking through the history folders of every coding agent on this machine.</p>
+    <ul class="notes" id="notes"></ul>
     <div class="facts" aria-label="Scan totals">
       <span><b class="num" id="f-files">–</b> files read</span>
       <span><b class="num" id="f-size">–</b> of history</span>
@@ -189,6 +191,7 @@ footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: ce
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
+window.addEventListener("hashchange", () => location.reload());
 const token = location.hash.slice(1);
 const $ = id => document.getElementById(id);
 const SEVS = ["critical", "high", "medium", "low"];
@@ -235,13 +238,15 @@ function show(d) {
   const n = d.leaks.length;
   const agents = d.agents === "no agent folders" ? [] : d.agents.split(", ").map(a => a.replace(/ \(\d+\)$/, ""));
   const h = $("headline");
-  h.className = n ? "" : "clean";
-  h.replaceChildren(el("span", { class: "count num" }, n ? String(n) : "No"), n === 1 ? " secret in your agent logs" : " secrets in your agent logs");
   const unread = d.unread || 0;
+  h.className = n || unread ? "" : "clean";
+  if (!n && unread) h.replaceChildren("The scan is incomplete");
+  else h.replaceChildren(el("span", { class: "count num" }, n ? String(n) : "No"), n === 1 ? " secret in your agent logs" : " secrets in your agent logs");
   const unreadNote = unread ? ` ${plural(unread, "file")} could not be read.` : "";
   $("lede").textContent = (n
     ? `Found in ${plural(new Set(d.leaks.flatMap(l => l.files)).size, "file")} written by ${agents.join(", ") || "your agents"}. Rotate each key with its provider first, then redact it here.`
     : agents.length ? `${agents.join(", ")} wrote ${plural(d.scanned, "file")}, and none of them hold a key agentleak knows.` : "No agent history folders on this machine yet.") + unreadNote;
+  $("notes").replaceChildren(...d.notes.map(t => el("li", {}, t)));
   $("f-files").textContent = d.scanned.toLocaleString();
   $("f-size").textContent = size(d.bytes);
   $("f-agents").textContent = agents.length;
@@ -266,6 +271,7 @@ function render() {
   const q = $("q").value.toLowerCase(), agent = $("agent").value, rows = $("rows");
   if (!data.leaks.length) {
     $("table").querySelector(".head").hidden = true;
+    if (data.unread) { rows.replaceChildren(el("div", { class: "empty muted" }, "Not every log was read, so there may be secrets this scan missed.")); return; }
     rows.replaceChildren(el("div", { class: "empty" }, svg(CHECK), el("b", {}, "Nothing to rotate"), el("span", { class: "muted" }, "Scan again after your next long agent session.")));
     return;
   }

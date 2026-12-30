@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +20,15 @@ type File struct {
 type ReadError struct {
 	Path string
 	Err  error
+}
+
+// reason is the error without the full path, which holds the username.
+func (e ReadError) reason() string {
+	var pe *fs.PathError
+	if errors.As(e.Err, &pe) {
+		return pe.Err.Error()
+	}
+	return e.Err.Error()
 }
 
 // skipNames are login files skipped for every adapter.
@@ -65,6 +75,11 @@ func Discover(home string, extra []string) []File {
 // reports paths that could not be read (including missing --path entries).
 // Missing adapter folders and files deleted mid-walk are not errors.
 func DiscoverWithErrors(home string, extra []string) ([]File, []ReadError) {
+	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra)
+}
+
+// discover is DiscoverWithErrors with its own way to expand an adapter's path.
+func discover(expand func(raw string) []string, extra []string) ([]File, []ReadError) {
 	var out []File
 	var readErrs []ReadError
 	seen := map[string]bool{} // folders may overlap or link to each other
@@ -111,7 +126,7 @@ func DiscoverWithErrors(home string, extra []string) ([]File, []ReadError) {
 	}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			for _, expanded := range expandPaths(home, raw) {
+			for _, expanded := range expand(raw) {
 				for _, p := range matchPath(expanded) {
 					_, err := os.Stat(p)
 					if err == nil {
@@ -143,11 +158,15 @@ type Source struct {
 // Sources expands every adapter's paths the same way Discover does and reports
 // whether each one exists on this machine.
 func Sources(home string) []Source {
+	return sources(func(raw string) []string { return expandPaths(home, raw) })
+}
+
+func sources(expand func(raw string) []string) []Source {
 	var out []Source
 	seen := map[string]bool{}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			for _, expanded := range expandPaths(home, raw) {
+			for _, expanded := range expand(raw) {
 				key := a.ID + "\x00" + expanded
 				if seen[key] {
 					continue

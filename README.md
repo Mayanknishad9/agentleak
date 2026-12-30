@@ -128,6 +128,8 @@ Rotate them, then close the session and run "agentleak fix".
 
 `--path DIR` adds another file or folder to `scan`, `fix` and `serve`, for example a project's `.aider.chat.history.md`. Repeat it for more.
 
+`--wsl` makes `scan`, `fix`, `serve` and `sources` also start and check stopped WSL distributions. See [WSL](#wsl).
+
 Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk (including when some files could not be read, or when `fix` skipped a file), `2` error (including a missing `--path`, or unreadable files when no secrets were found).
 
 ## What it checks
@@ -143,19 +145,32 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 | Grok CLI | `~/.grok/sessions`, `~/.grok/logs` |
 | Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
 | Cline / Roo | `~/.cline/data/tasks` |
+| Continue | `~/.continue/sessions`, `logs`, `dev_data`, `input_history.json` |
 | opencode | `~/.local/share/opencode/storage`, and the chat database (`opencode*.db`) |
 | Aider | `~/.aider.chat.history.md` |
 | Cursor | `~/.cursor/projects`, and the chat databases (`state.vscdb`) in Cursor's `globalStorage` and `workspaceStorage` |
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`, `secrets.yaml`) are skipped: the agent needs them to run.
 
-**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), Azure storage account keys, Notion integration tokens, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Notion integration tokens, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
 **Line wraps.** `scan` also finds a fixed-prefix token split by one line wrap: a real LF or CRLF between two lines, or a JSON-escaped `\n` inside one line. A token that already matches is not joined to the next word. A wrapped token is redacted as one span, and a JSON line stays valid. Removing a real newline inside a token reduces the physical line count by one.
 
 **Encoded secrets.** `scan` also finds a secret inside a base64 string: text that a fixed-prefix token rule matches after decoding, such as `kubectl get secret -o yaml` output or a Basic auth header. Both the standard alphabet (`+`, `/`) and the URL-safe alphabet (`-`, `_`) work, with or without padding. Decoding stops after one level. A candidate up to 64 KiB (65536 bytes) is read; a longer one is skipped whole, so a fragment of it is never reported. The report names the decoded rule and masks its value like any other finding. `fix` replaces the whole encoded string with `[REDACTED:<rule>]`, so a JSON line stays valid. `scan`, `fix` and the Claude Code plugin all use this.
 
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
+
+## WSL
+
+On Windows, agentleak also checks the agents' folders in your WSL distributions, in `/root` and every folder in `/home`. The report shows where a file is, for example `Ubuntu-24.04:~/.claude/history.jsonl`. Without WSL, nothing changes.
+
+- Only running distributions are scanned. The report names the stopped ones; `--wsl` starts and scans them too.
+- Each distribution gets 60 seconds, including its start. After that the report says the scan is incomplete. Reading WSL files from Windows is slow, so run agentleak inside the distribution if you have thousands of logs.
+- `fix` doesn't redact files in WSL, because replacing them from Windows would change their Linux owner and permissions. Run `agentleak fix` inside the distribution.
+- Windows reads the files as the distribution's default user. The report names the home folders that user can't open.
+- Windows can't follow Linux links. If an agent's folder is one, it is reported as a folder that could not be read.
+- Chat databases are read without their newest chats while the agent has them in a `-wal` file. The database is then reported as not fully read.
+- `CLAUDE_CONFIG_DIR` and `CODEX_HOME` set inside WSL are not seen from Windows. Use `--path`, or run agentleak inside the distribution.
 
 ## Safety
 

@@ -3,13 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
-	"sync"
+	"strings"
 	"time"
 )
 
@@ -160,66 +161,73 @@ func Scan(files []File) (leaks []*Leak, scanned int, size int64) {
 // files that could not be read in deterministic file-index order. Files deleted
 // between listing and reading are ignored.
 func ScanWithErrors(files []File) (leaks []*Leak, scanned int, size int64, readErrs []ReadError) {
-	type fileResult struct {
-		file     File
-		modTime  time.Time
-		statOK   bool
-		statErr  error
-		findings []Finding
-		scanErr  error
-	}
+	results, _ := scanFiles(context.Background(), files)
+	return groupResults(results)
+}
 
-	workers := runtime.NumCPU()
-	if workers < 1 {
-		workers = 1
-	}
-	if workers > 8 {
-		workers = 8
-	}
+type fileResult struct {
+	idx      int
+	file     File
+	modTime  time.Time
+	statOK   bool
+	statErr  error
+	findings []Finding
+	scanErr  error
+}
 
-	jobs := make(chan int)
-	results := make([]fileResult, len(files))
-
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for idx := range jobs {
-				f := files[idx]
-				info, statErr := os.Stat(f.Path)
-				var modTime time.Time
-				statOK := statErr == nil
-				if statOK {
-					modTime = info.ModTime()
-				}
-
-				var found []Finding
-				var scanErr error
-				if statOK {
-					scanErr = ScanFile(f.Path, func(finding Finding) {
-						found = append(found, finding)
-					})
-				}
-
-				results[idx] = fileResult{
-					file:     f,
-					modTime:  modTime,
-					statOK:   statOK,
-					statErr:  statErr,
-					findings: found,
-					scanErr:  scanErr,
-				}
-			}
-		}()
-	}
-
+// scanFiles reads the files in parallel until ctx ends, and returns the results
+// in the order of files and how many were read. The others are left empty.
+func scanFiles(ctx context.Context, files []File) (results []fileResult, done int) {
+	jobs := make(chan int, len(files))
 	for i := range files {
 		jobs <- i
 	}
 	close(jobs)
-	wg.Wait()
+	// Room for every result: a worker that is still reading when ctx ends is
+	// left behind and must not block.
+	finished := make(chan fileResult, len(files))
+	for range min(runtime.NumCPU(), 8) {
+		go func() {
+			for idx := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				res := scanOne(files[idx])
+				res.idx = idx
+				finished <- res
+			}
+		}()
+	}
+	results = make([]fileResult, len(files))
+	for done < len(files) {
+		select {
+		case res := <-finished:
+			results[res.idx] = res
+			done++
+		case <-ctx.Done():
+			return results, done
+		}
+	}
+	return results, done
+}
 
+func scanOne(f File) fileResult {
+	res := fileResult{file: f}
+	info, err := os.Stat(f.Path)
+	if err != nil {
+		res.statErr = err
+		return res
+	}
+	res.statOK, res.modTime = true, info.ModTime()
+	res.scanErr = ScanFile(f.Path, func(finding Finding) {
+		res.findings = append(res.findings, finding)
+	})
+	return res
+}
+
+// groupResults groups the findings by secret and lists the files that could
+// not be read.
+func groupResults(results []fileResult) (leaks []*Leak, scanned int, size int64, readErrs []ReadError) {
 	byKey := map[string]*Leak{}
 	for _, res := range results {
 		if !res.statOK {
@@ -286,11 +294,31 @@ func addOnce(xs []string, x string) []string {
 }
 
 // shortPath shows a path relative to home, which is shorter and hides the username.
+// A file in WSL is shown as "Ubuntu:~/.claude/history.jsonl".
 func shortPath(home, p string) string {
+	if distro, rest := splitWSLPath(p); distro != "" {
+		if dir := strings.SplitN(rest, "/", 4); len(dir) > 2 && dir[1] == "home" {
+			rest = strings.Join(append([]string{"~"}, dir[3:]...), "/")
+		}
+		return distro + ":" + rest
+	}
 	if rel, err := filepath.Rel(home, p); err == nil {
 		return filepath.ToSlash(filepath.Join("~", rel))
 	}
 	return p
+}
+
+// splitWSLPath splits a Windows path into the WSL distribution it is in and the
+// path there: "Ubuntu" and "/home/ana". The distribution is "" for other paths.
+func splitWSLPath(path string) (distro, rest string) {
+	parts := strings.SplitN(strings.ReplaceAll(path, `\`, "/"), "/", 5)
+	if len(parts) < 4 || parts[0] != "" || parts[1] != "" {
+		return "", ""
+	}
+	if host := strings.ToLower(parts[2]); host != "wsl.localhost" && host != "wsl$" {
+		return "", ""
+	}
+	return parts[3], "/" + strings.Join(parts[4:], "")
 }
 
 // readRecord reads one line, or a whole PEM private key block when one starts
