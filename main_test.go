@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -51,5 +52,26 @@ func TestFixAcceptedExitsZeroAndRedacts(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(p); strings.Contains(string(got), fakeToken()) {
 		t.Errorf("token still present after accepting: %q", got)
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current string
+		info    *debug.BuildInfo
+		want    string
+	}{
+		{"release ldflags win", "v1.2.3", nil, "v1.2.3"},
+		{"dev falls back to module version", "dev", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}}, "v1.2.3"},
+		{"dev keeps dev when devel", "dev", &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}, "dev"},
+		{"dev keeps dev without module version", "dev", &debug.BuildInfo{}, "dev"},
+		{"dev keeps dev without build info", "dev", nil, "dev"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveVersion(tc.current, tc.info); got != tc.want {
+				t.Errorf("resolveVersion(%q, %v) = %q, want %q", tc.current, tc.info, got, tc.want)
+			}
+		})
 	}
 }
