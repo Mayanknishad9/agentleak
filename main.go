@@ -10,12 +10,29 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"time"
 )
 
 var version = "dev"
+
+// resolveVersion returns the version to print. A release build sets version
+// with ldflags; an install from a tagged module carries that version in the
+// build info, so fall back to it when the default is still dev.
+func resolveVersion(current string, info *debug.BuildInfo) string {
+	if current != "dev" {
+		return current
+	}
+	if info == nil {
+		return current
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	return current
+}
 
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
@@ -84,7 +101,8 @@ func main() {
 			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
 		}
 	case "version", "--version", "-v":
-		fmt.Println("agentleak", version)
+		info, _ := debug.ReadBuildInfo()
+		fmt.Println("agentleak", resolveVersion(version, info))
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:

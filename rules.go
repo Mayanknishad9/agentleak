@@ -38,8 +38,20 @@ type Finding struct {
 // placeholders are values people paste into docs and examples, not secrets.
 var placeholder = regexp.MustCompile(`(?i)example|xxxxxxxx|your[_-]|redacted|placeholder|dummy|<[a-z_]+>|\*\*\*\*|^\{\w+\}$|(?-i:^\$\{?[A-Z_][A-Z0-9_]*\}?$)|^(?:postgres|mypassword|password|passw0rd|changeme|secret|admin|root|test|pass(?:word)?123)$`)
 
-// FindLine returns the secrets on one line, in order, without overlaps.
+// FindLine returns the secrets on one line, in order, without overlaps. A
+// secret is found as plain text or inside a base64-encoded string.
 func FindLine(line []byte) []Finding {
+	plain := findPlain(line)
+	enc := findBase64(line)
+	if len(enc) == 0 {
+		return plain
+	}
+	return combine(plain, enc)
+}
+
+// findPlain returns the secrets that appear in line as plain text. Wrapped
+// windows and base64 decoding both use it, so neither decodes encoded data.
+func findPlain(line []byte) []Finding {
 	var out []Finding
 	present := keywordsIn(line)
 	for i := range rules {
@@ -62,6 +74,58 @@ func FindLine(line []byte) []Finding {
 	return dropOverlaps(out)
 }
 
+// tagged marks a finding that covers a whole base64 candidate.
+type tagged struct {
+	Finding
+	encoded bool
+}
+
+// combine merges plain findings with base64 findings into one sorted, non-
+// overlapping list. Plain findings that overlap each other keep the earliest
+// one, as dropOverlaps does. A base64 candidate that overlaps a plain match
+// becomes one span over both, so redaction never cuts a candidate in half and
+// never leaves part of an ordinary secret behind. The plain rule names that
+// merged redaction.
+func combine(plain, enc []Finding) []Finding {
+	fs := make([]tagged, 0, len(plain)+len(enc))
+	for _, f := range plain {
+		fs = append(fs, tagged{f, false})
+	}
+	for _, f := range enc {
+		fs = append(fs, tagged{f, true})
+	}
+	sort.SliceStable(fs, func(i, j int) bool { return less(fs[i].Finding, fs[j].Finding) })
+	out := make([]Finding, 0, len(fs))
+	cur := fs[0]
+	curHasEnc := cur.encoded // true when cur covers a base64 candidate
+	for _, f := range fs[1:] {
+		if f.Start >= cur.End {
+			out = append(out, cur.Finding)
+			cur = f
+			curHasEnc = f.encoded
+			continue
+		}
+		if !cur.encoded && !f.encoded {
+			// Two plain findings need no second span. But once a candidate
+			// was merged in, dropping this finding can leave its tail
+			// outside the span, so extend to cover it.
+			if curHasEnc && f.End > cur.End {
+				cur.End = f.End
+			}
+			continue
+		}
+		if cur.encoded && !f.encoded {
+			cur.Rule, cur.Value = f.Rule, f.Value
+		}
+		if f.End > cur.End {
+			cur.End = f.End
+		}
+		cur.encoded = cur.encoded && f.encoded
+		curHasEnc = curHasEnc || f.encoded
+	}
+	return append(out, cur.Finding)
+}
+
 // maxWrappedSize bounds the buffer FindWrapped may join. A wrapped token is
 // split across two adjacent records, which are usually far smaller.
 const maxWrappedSize = 64 << 10
@@ -70,8 +134,9 @@ const maxWrappedSize = 64 << 10
 // A separator is LF, CRLF, or a JSON escape (\n, or \r\n) whose backslash is
 // not itself escaped. Each finding crosses exactly one removed separator:
 // Value is the joined token, and Start and End are byte offsets in data that
-// include the separator. Ordinary findings are left to FindLine; a candidate
-// that overlaps one is dropped, so a complete token is never extended.
+// include the separator. Ordinary findings, and base64 candidates, are left
+// to FindLine; a candidate that overlaps one is dropped, so a complete token
+// is never extended.
 func FindWrapped(data []byte) []Finding {
 	if len(data) == 0 || len(data) > maxWrappedSize {
 		return nil
@@ -80,7 +145,7 @@ func FindWrapped(data []byte) []Finding {
 	if len(seps) == 0 {
 		return nil
 	}
-	return findWrapped(data, seps, FindLine(data))
+	return findWrapped(data, seps, findPlain(data))
 }
 
 // findWrapped is FindWrapped with the separator list and ordinary findings
