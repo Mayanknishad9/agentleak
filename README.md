@@ -133,6 +133,34 @@ Rotate them, then close the session and run "agentleak fix".
 
 Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk (including when some files could not be read, or when `fix` skipped a file), `2` error (including a missing `--path`, or unreadable files when no secrets were found).
 
+### Filter findings by severity
+
+Use `--severity` with `scan` to report findings at or above
+the specified severity.
+
+```sh
+agentleak scan --severity high
+agentleak scan --severity critical --json
+```
+
+Supported levels:
+
+- `critical`
+- `high`
+- `medium`
+- `low` (default, reports all findings)
+
+Exit status:
+
+- `0`: no matching findings and no scan errors.
+- `1`: matching findings were detected.
+- `2`: invalid severity or scan errors without matching findings.
+
+The report shows how many findings were hidden.
+In JSON mode, this notice is written to stderr.
+
+The flag is supported by `scan` only, not `fix`.
+
 ## What it checks
 
 **Agents.** Each agent is one file in [`adapters/`](adapters):

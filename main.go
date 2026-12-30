@@ -37,7 +37,7 @@ func resolveVersion(current string, info *debug.BuildInfo) string {
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--all-files] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak scan [--json] [--severity LEVEL] [--all-files] [--wsl] [--path DIR]...  report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
   agentleak sources [--wsl]                    list the folders it checks and whether they exist
@@ -48,7 +48,7 @@ Usage:
 On Windows, running WSL distributions are scanned too. --wsl also starts and
 scans stopped ones. Files in WSL are reported but not redacted.
 
-Exit status: 0 nothing found or all redacted, 1 secrets left on disk, 2 error.
+Exit status: 0 no matching findings or all redacted, 1 matching findings or secrets left on disk, 2 error.
 `
 
 type paths []string
@@ -67,6 +67,10 @@ func main() {
 	}
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
 	asJSON := fl.Bool("json", false, "print JSON")
+	severity := "low"
+	if cmd == "scan" {
+		fl.StringVar(&severity, "severity", "low", "minimum severity: critical, high, medium, low")
+	}
 	allFiles := fl.Bool("all-files", false, "list every file in the scan report")
 	yes := fl.Bool("yes", false, "redact without asking")
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
@@ -89,7 +93,7 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles, severity))
 	case "fix":
 		os.Exit(runFix(home, extra, *wsl, *yes, *force))
 	case "serve":
@@ -126,13 +130,28 @@ func leftoverError(cmd string, rest []string) string {
 	return ""
 }
 
-func runScan(home string, extra []string, wsl, asJSON, allFiles bool) int {
-	return runScanTo(home, extra, wsl, asJSON, allFiles, os.Stdout, os.Stderr)
+func runScan(home string, extra []string, wsl, asJSON, allFiles bool, severity string) int {
+	return runScanTo(home, extra, wsl, asJSON, allFiles, severity, os.Stdout, os.Stderr)
 }
 
-func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, stdout, stderr io.Writer) int {
+func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, severity string, stdout, stderr io.Writer) int {
+	threshold, ok := severities[severity]
+	if !ok {
+		fmt.Fprintf(stderr, "agentleak: invalid severity %q; allowed values: critical, high, medium, low\\n", severity)
+		return 2
+	}
+
 	start := time.Now()
 	r := scanAll(home, extra, wsl)
+	originalCount := len(r.Leaks)
+	filtered := make([]*Leak, 0, originalCount)
+	for _, leak := range r.Leaks {
+		if rank, ok := severities[leak.Severity]; ok && rank <= threshold {
+			filtered = append(filtered, leak)
+		}
+	}
+	r.Leaks = filtered
+	hidden := originalCount - len(filtered)
 	leaks, readErrs := r.Leaks, r.ReadErrs
 	printReadErrors(stderr, home, readErrs)
 	if asJSON {
@@ -149,7 +168,14 @@ func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, stdout, 
 		enc.Encode(leaks)
 		printNotes(stderr, r.Notes)
 	} else {
-		printReportTo(stdout, home, r, time.Since(start), allFiles)
+		printScanReportTo(stdout, home, r, time.Since(start), allFiles, severity)
+	}
+	if hidden > 0 {
+		w := stdout
+		if asJSON {
+			w = stderr
+		}
+		fmt.Fprintf(w, "%d finding(s) hidden below severity %s.\\n", hidden, severity)
 	}
 	if len(leaks) > 0 {
 		return 1
@@ -173,11 +199,19 @@ func printNotes(w io.Writer, notes []string) {
 }
 
 func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allFiles bool) {
+	printScanReportTo(w, home, r, took, allFiles, "low")
+}
+
+func printScanReportTo(w io.Writer, home string, r *Report, took time.Duration, allFiles bool, severity string) {
 	leaks, unread := r.Leaks, len(r.ReadErrs)
 	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", r.Scanned, human(r.Size), took.Round(100*time.Millisecond), agentsOf(r.Files))
 	if len(leaks) == 0 {
-		if unread > 0 {
+		if unread > 0 && severity != "low" {
+			fmt.Fprintf(w, "! The scan is incomplete: no findings at severity %s or higher in the files read, but %d file(s) or folder(s) could not be read (see stderr).\n", severity, unread)
+		} else if unread > 0 {
 			fmt.Fprintf(w, "! The scan is incomplete: the files read hold no known secrets, but %d file(s) or folder(s) could not be read (see stderr).\n", unread)
+		} else if severity != "low" {
+			fmt.Fprintf(w, "No findings at severity %s or higher.\n", severity)
 		} else {
 			fmt.Fprintln(w, "✓ No secrets found in agent session logs.")
 		}
