@@ -1,6 +1,9 @@
 package main
 
-import "encoding/base64"
+import (
+	"encoding/base64"
+	"encoding/json"
+)
 
 // maxBase64Size bounds one encoded candidate, padding included. A longer run
 // is skipped as a whole: it is never cut into fragments that could match.
@@ -37,10 +40,36 @@ var (
 func findBase64(data []byte) []Finding {
 	var out []Finding
 	var buf []byte // one decode buffer per call, reused for each candidate
+	jsonChecked, jsonText := false, false
 	for i := 0; i < len(data); {
 		if !isBase64Byte(data[i]) {
 			i++
 			continue
+		}
+		// In a valid JSON record, a backslash directly before a candidate is
+		// escape syntax, not data. The escaped letter (for example n, t or r)
+		// is a base64 character, so skip the whole escape and let the next
+		// byte start the candidate. An even run of backslashes is a literal
+		// backslash, and non-JSON text is left alone: a backslash there is a
+		// plain separator. A literal base64 character directly before a
+		// candidate in text (id=<value>) is still read as one run.
+		if i > 0 && data[i-1] == '\\' {
+			if !jsonChecked {
+				jsonChecked, jsonText = true, json.Valid(data)
+			}
+			if jsonText {
+				n := 0
+				for j := i - 1; j >= 0 && data[j] == '\\'; j-- {
+					n++
+				}
+				if n%2 == 1 {
+					i++ // skip the escaped character
+					if data[i-1] == 'u' && i+4 <= len(data) {
+						i += 4 // \uXXXX: the escape holds four hex digits
+					}
+					continue
+				}
+			}
 		}
 		start := i
 		std, url := false, false
