@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime/debug"
 	"slices"
@@ -324,8 +325,8 @@ func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader
 			targets[f] = true
 		}
 	}
-	for f, err := range kept {
-		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), err)
+	for _, f := range slices.Sorted(maps.Keys(kept)) {
+		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), kept[f])
 	}
 	if len(targets) == 0 {
 		return 1
