@@ -1,0 +1,17 @@
+id: shopify-token
+name: Shopify access token
+severity: high
+description: A Shopify access token, which reads and changes a shop, or an app's shared secret.
+keywords: ['shpat_', 'shpca_', 'shppa_', 'shpss_']
+token: true
+pattern: '\bshp(?:at|ca|pa|ss)_[0-9a-f]{32}\b'
+examples:
+  match:
+    - text: 'X-Shopify-Access-Token: shp${}at_${rep:0123456789abcdef:2}'
+      secret: 'shp${}at_${rep:0123456789abcdef:2}'
+    - text: '{"env":"SHOPIFY_TOKEN=shp${}ss_${rep:fedcba9876543210:2}"}'
+      secret: 'shp${}ss_${rep:fedcba9876543210:2}'
+  ignore:
+    - 'set shopify_token in the app config'
+    - 'SHOPIFY_TOKEN=shpat_your-token-here'
+    - 'shpat_0123456789abcdef'

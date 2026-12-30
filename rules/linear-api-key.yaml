@@ -1,0 +1,14 @@
+id: linear-api-key
+name: Linear API key
+severity: high
+description: A Linear personal API key, which can access workspaces and issues.
+keywords: ['lin_api_']
+token: true
+pattern: 'lin_api_[A-Za-z0-9]{40}\b'
+examples:
+  match:
+    - text: 'LINEAR_API_KEY=lin${}_api_${rep:a1B2:10}'
+      secret: 'lin${}_api_${rep:a1B2:10}'
+  ignore:
+    - 'LINEAR_API_KEY=lin_api_your-key-here'
+    - 'docs: lin_api_<token>'

@@ -1,3 +1,5 @@
+//go:build !js
+
 // agentleak finds API keys, tokens and private keys that AI coding agents
 // saved in their local session logs, and redacts them.
 package main
@@ -6,7 +8,9 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"time"
@@ -14,16 +18,35 @@ import (
 
 var version = "dev"
 
+// resolveVersion returns the version to print. A release build sets version
+// with ldflags; an install from a tagged module carries that version in the
+// build info, so fall back to it when the default is still dev.
+func resolveVersion(current string, info *debug.BuildInfo) string {
+	if current != "dev" {
+		return current
+	}
+	if info == nil {
+		return current
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	return current
+}
+
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--path DIR]...      report leaked secrets (read-only)
-  agentleak fix  [--yes] [--force] [--path DIR]...  redact them in place
-  agentleak serve [--addr 127.0.0.1:7777] [--no-open]  local dashboard in the browser
-  agentleak sources                            list the folders it checks
+  agentleak scan [--json] [--all-files] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
+  agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
+  agentleak sources [--wsl]                    list the folders it checks and whether they exist
   agentleak rules                              list the detection rules
   agentleak hook                               used by the Claude Code plugin
   agentleak version
+
+On Windows, running WSL distributions are scanned too. --wsl also starts and
+scans stopped ones. Files in WSL are reported but not redacted.
 
 Exit status: 0 nothing found or all redacted, 1 secrets left on disk, 2 error.
 `
@@ -44,14 +67,21 @@ func main() {
 	}
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
 	asJSON := fl.Bool("json", false, "print JSON")
+	allFiles := fl.Bool("all-files", false, "list every file in the scan report")
 	yes := fl.Bool("yes", false, "redact without asking")
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
 	addr := fl.String("addr", "127.0.0.1:7777", "dashboard address (loopback only)")
 	noOpen := fl.Bool("no-open", false, "don't open the browser")
+	wsl := fl.Bool("wsl", false, "also start and scan stopped WSL distributions")
 	var extra paths
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
 	fl.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	fl.Parse(args)
+
+	if msg := leftoverError(cmd, fl.Args()); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(2)
+	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -59,23 +89,21 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *asJSON))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles))
 	case "fix":
-		os.Exit(runFix(home, extra, *yes, *force))
+		os.Exit(runFix(home, extra, *wsl, *yes, *force))
 	case "serve":
-		os.Exit(runServe(home, extra, *addr, !*noOpen))
+		os.Exit(runServe(home, extra, *wsl, *addr, !*noOpen))
 	case "sources":
-		for _, a := range adapters {
-			for _, p := range a.Paths {
-				fmt.Printf("%-12s %s\n", a.Name, p)
-			}
-		}
+		printSources(os.Stdout, home)
+		printWSLSources(os.Stdout, *wsl)
 	case "rules":
 		for _, r := range ruleDefs {
 			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
 		}
 	case "version", "--version", "-v":
-		fmt.Println("agentleak", version)
+		info, _ := debug.ReadBuildInfo()
+		fmt.Println("agentleak", resolveVersion(version, info))
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -84,56 +112,133 @@ func main() {
 	}
 }
 
-func runScan(home string, extra []string, asJSON bool) int {
+func leftoverError(cmd string, rest []string) string {
+	if len(rest) == 0 {
+		return ""
+	}
+	msg := fmt.Sprintf("agentleak %s: unknown argument %q", cmd, rest[0])
+	switch cmd {
+	case "scan", "fix", "serve":
+		return msg + " (to scan a file or folder, use --path)"
+	case "sources", "rules":
+		return msg
+	}
+	return ""
+}
+
+func runScan(home string, extra []string, wsl, asJSON, allFiles bool) int {
+	return runScanTo(home, extra, wsl, asJSON, allFiles, os.Stdout, os.Stderr)
+}
+
+func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, stdout, stderr io.Writer) int {
 	start := time.Now()
-	files := Discover(home, extra)
-	leaks, scanned, size := Scan(files)
+	r := scanAll(home, extra, wsl)
+	leaks, readErrs := r.Leaks, r.ReadErrs
+	printReadErrors(stderr, home, readErrs)
 	if asJSON {
 		for _, l := range leaks {
 			for i, f := range l.Files {
 				l.Files[i] = shortPath(home, f)
 			}
 		}
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if leaks == nil {
 			leaks = []*Leak{}
 		}
 		enc.Encode(leaks)
+		printNotes(stderr, r.Notes)
 	} else {
-		printReport(home, leaks, scanned, size, agentsOf(files), time.Since(start))
+		printReportTo(stdout, home, r, time.Since(start), allFiles)
 	}
 	if len(leaks) > 0 {
 		return 1
 	}
+	if len(readErrs) > 0 {
+		return 2
+	}
 	return 0
 }
 
-func printReport(home string, leaks []*Leak, scanned int, size int64, agents string, took time.Duration) {
-	fmt.Printf("Scanned %d files (%s) in %s\n%s\n\n", scanned, human(size), took.Round(100*time.Millisecond), agents)
+func printReadErrors(w io.Writer, home string, errs []ReadError) {
+	for _, e := range errs {
+		fmt.Fprintf(w, "agentleak: could not read %s: %v\n", shortPath(home, e.Path), e.Err)
+	}
+}
+
+func printNotes(w io.Writer, notes []string) {
+	for _, n := range notes {
+		fmt.Fprintln(w, "!", n)
+	}
+}
+
+func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allFiles bool) {
+	leaks, unread := r.Leaks, len(r.ReadErrs)
+	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", r.Scanned, human(r.Size), took.Round(100*time.Millisecond), agentsOf(r.Files))
 	if len(leaks) == 0 {
-		fmt.Println("✓ No secrets found in agent session logs.")
+		if unread > 0 {
+			fmt.Fprintf(w, "! The scan is incomplete: the files read hold no known secrets, but %d file(s) or folder(s) could not be read (see stderr).\n", unread)
+		} else {
+			fmt.Fprintln(w, "✓ No secrets found in agent session logs.")
+		}
+		printNotes(w, r.Notes)
 		return
 	}
-	fmt.Printf("✗ %d secret(s) found in agent session logs\n\n", len(leaks))
+	fmt.Fprintf(w, "✗ %d secret(s) found in agent session logs\n\n", len(leaks))
+	inWSL := false
 	for _, l := range leaks {
-		fmt.Printf("  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
+		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
-		fmt.Printf("  %-28s %s\n", "", shortPath(home, l.Files[0]))
+		// By default, show the first file and the first in each WSL distribution.
+		shown := map[string]bool{}
+		hidden := 0
+		for i, f := range l.Files {
+			distro, _ := splitWSLPath(f)
+			if allFiles || i == 0 || distro != "" && !shown[distro] {
+				fmt.Fprintf(w, "  %-28s %s\n", "", shortPath(home, f))
+			} else {
+				hidden++
+			}
+			shown[distro] = true
+			inWSL = inWSL || distro != ""
+		}
+		if hidden > 0 {
+			fmt.Fprintf(w, "  %-28s ... and %d more (--all-files lists them)\n", "", hidden)
+		}
 	}
-	fmt.Println(`
+	if unread > 0 {
+		fmt.Fprintf(w, "\n! The scan is incomplete: %d file(s) or folder(s) could not be read (see stderr).\n", unread)
+	}
+	if len(r.Notes) > 0 {
+		fmt.Fprintln(w)
+		printNotes(w, r.Notes)
+	}
+	fmt.Fprintln(w, `
 What to do:
   1. Rotate every key above: the logs may already be synced, backed up or shared.
   2. Run "agentleak fix" to redact them from the logs.
   3. Keep secrets out of the agent's reach: load them from a secret manager,
      not a .env file in the project.`)
+	if inWSL {
+		fmt.Fprintln(w, "\nFiles in WSL are not redacted from Windows: run \"agentleak fix\" inside the distribution.")
+	}
 }
 
-func runFix(home string, extra []string, yes, force bool) int {
-	files := Discover(home, extra)
-	leaks, _, _ := Scan(files)
+func runFix(home string, extra []string, wsl, yes, force bool) int {
+	return runFixTo(home, extra, wsl, yes, force, os.Stdin, os.Stdout, os.Stderr)
+}
+
+func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	r := scanAll(home, extra, wsl)
+	leaks, readErrs := r.Leaks, r.ReadErrs
+	printReadErrors(stderr, home, readErrs)
+	printNotes(stdout, r.Notes)
 	if len(leaks) == 0 {
-		fmt.Println("✓ Nothing to redact.")
+		if len(readErrs) > 0 {
+			fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
+			return 2
+		}
+		fmt.Fprintln(stdout, "✓ Nothing to redact.")
 		return 0
 	}
 	targets, kept := map[string]bool{}, map[string]error{}
@@ -147,20 +252,24 @@ func runFix(home string, extra []string, yes, force bool) int {
 		}
 	}
 	for f, err := range kept {
-		fmt.Printf("Not redacted: %s: %v.\n", shortPath(home, f), err)
+		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), err)
 	}
 	if len(targets) == 0 {
 		return 1
 	}
-	fmt.Printf("Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
-	fmt.Println("The rest of each file is kept; the change cannot be undone.")
+	fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
+	fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
 	if !yes {
-		fmt.Print("Redact now? [y/N] ")
+		fmt.Fprint(stdout, "Redact now? [y/N] ")
 		var ans string
-		fmt.Scanln(&ans)
+		fmt.Fscanln(stdin, &ans)
 		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
-			fmt.Println("Nothing changed.")
-			return 0
+			if a == "" {
+				fmt.Fprintln(stdout, "No answer; nothing changed. Use --yes to redact without confirmation.")
+			} else {
+				fmt.Fprintln(stdout, "Nothing changed.")
+			}
+			return 1
 		}
 	}
 	now := time.Now()
@@ -172,28 +281,34 @@ func runFix(home string, extra []string, yes, force bool) int {
 	total, skipped, failed := 0, 0, 0
 	for _, f := range list {
 		if !force && recentlyWritten(f, now) {
-			fmt.Printf("  skipped (in use?) %s\n", shortPath(home, f))
+			fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
 			skipped++
 			continue
 		}
 		n, err := RedactFile(f)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
 			failed++
 			continue
 		}
 		total += n
 	}
-	fmt.Printf("✓ Redacted %d occurrence(s).", total)
+	fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
 	if skipped > 0 {
-		fmt.Printf(" Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+		fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
 	}
-	fmt.Println()
+	if len(readErrs) > 0 {
+		fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
+	}
+	fmt.Fprintln(stdout)
 	if failed > 0 {
 		return 2
 	}
 	if skipped+len(kept) > 0 {
 		return 1 // secrets are still on disk
+	}
+	if len(readErrs) > 0 {
+		return 2
 	}
 	return 0
 }
@@ -216,6 +331,18 @@ func agentsOf(files []File) string {
 		parts[i] = fmt.Sprintf("%s (%d)", a, count[a])
 	}
 	return strings.Join(parts, ", ")
+}
+
+func printSources(w io.Writer, home string) { printSourceList(w, Sources(home)) }
+
+func printSourceList(w io.Writer, list []Source) {
+	for _, s := range list {
+		status := "not found"
+		if s.Found {
+			status = "found"
+		}
+		fmt.Fprintf(w, "%-12s %-9s %s\n", s.Agent, status, s.Path)
+	}
 }
 
 func human(n int64) string {

@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -25,6 +27,7 @@ var indexHTML []byte
 type server struct {
 	home, token, host string
 	extra             []string
+	wsl               bool // also scan stopped WSL distributions
 
 	mu    sync.Mutex
 	last  *scanResult
@@ -34,6 +37,8 @@ type server struct {
 type scanResult struct {
 	Leaks    []*Leak   `json:"leaks"`
 	Scanned  int       `json:"scanned"`
+	Unread   int       `json:"unread"`
+	Notes    []string  `json:"notes"`
 	Bytes    int64     `json:"bytes"`
 	Agents   string    `json:"agents"`
 	TookMS   int64     `json:"took_ms"`
@@ -41,7 +46,7 @@ type scanResult struct {
 	Rules    int       `json:"rules"`
 }
 
-func runServe(home string, extra []string, addr string, open bool) int {
+func runServe(home string, extra []string, wsl bool, addr string, open bool) int {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		fatal(err)
@@ -54,6 +59,7 @@ func runServe(home string, extra []string, addr string, open bool) int {
 		fatal(err)
 	}
 	s := newServer(home, extra, ln.Addr().String())
+	s.wsl = wsl
 	url := fmt.Sprintf("http://%s/#%s", s.host, s.token)
 	fmt.Printf("agentleak dashboard: %s\nOnly this machine can reach it. Press Ctrl+C to stop.\n", url)
 	if open {
@@ -110,11 +116,14 @@ func (s *server) guard(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *server) scan() *scanResult {
 	start := time.Now()
-	files := Discover(s.home, s.extra)
-	leaks, scanned, size := Scan(files)
+	r := scanAll(s.home, s.extra, s.wsl)
+	notes := append([]string{}, r.Notes...)
+	for _, e := range r.ReadErrs[:min(len(r.ReadErrs), 5)] { // the total is in Unread
+		notes = append(notes, "Could not read "+shortPath(s.home, e.Path)+": "+e.reason())
+	}
 	byKey := map[string]*Leak{}
-	view := make([]*Leak, 0, len(leaks))
-	for _, l := range leaks {
+	view := make([]*Leak, 0, len(r.Leaks))
+	for _, l := range r.Leaks {
 		byKey[l.Fingerprint] = l
 		c := *l
 		c.Files = make([]string, len(l.Files))
@@ -124,7 +133,8 @@ func (s *server) scan() *scanResult {
 		view = append(view, &c)
 	}
 	s.byKey = byKey
-	s.last = &scanResult{Leaks: view, Scanned: scanned, Bytes: size, Agents: agentsOf(files),
+	s.last = &scanResult{Leaks: view, Scanned: r.Scanned, Unread: len(r.ReadErrs), Notes: notes,
+		Bytes: r.Size, Agents: agentsOf(r.Files),
 		TookMS: time.Since(start).Milliseconds(), Finished: time.Now(), Rules: len(rules)}
 	return s.last
 }
@@ -178,7 +188,7 @@ func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
 	}{Skipped: []string{}, Failed: []string{}}
 	now := time.Now()
 	for f := range files {
-		if !req.Force && recentlyWritten(f, now) {
+		if !req.Force && reportOnly(f) == nil && recentlyWritten(f, now) {
 			out.Skipped = append(out.Skipped, shortPath(s.home, f))
 			continue
 		}

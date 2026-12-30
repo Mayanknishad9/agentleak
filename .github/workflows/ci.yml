@@ -16,5 +16,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: files=$(gofmt -l .); echo "$files"; test -z "$files"
       - run: go vet ./...
       - run: go test ./...
+      - name: browser version
+        if: runner.os == 'Linux'
+        run: |
+          GOOS=js GOARCH=wasm go build -o site/agentleak.wasm .
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/
+          node site/test.mjs

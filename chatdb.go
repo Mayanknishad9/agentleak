@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -5,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -39,6 +42,10 @@ var chatDBs = map[string][]string{
 		`SELECT payload FROM session_inbox`,
 		`SELECT output FROM job`,
 	},
+	"sessions.db": { // Goose
+		`SELECT content_json FROM messages`,
+		`SELECT content_json FROM thread_messages`,
+	},
 }
 
 // chatQueries returns the queries for a chat database, or nil for other files.
@@ -64,7 +71,7 @@ func scanChatDB(path string, fn func(Finding)) error {
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p // file:///C:/...
 	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}).String())
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: p, RawQuery: chatDBOptions(path)}).String())
 	if err != nil {
 		return err
 	}
@@ -74,7 +81,25 @@ func scanChatDB(path string, fn func(Finding)) error {
 			return err
 		}
 	}
+	if distro, _ := splitWSLPath(path); distro != "" {
+		if wal, err := os.Stat(path + "-wal"); err == nil && wal.Size() > 0 {
+			return errWAL
+		}
+	}
 	return nil
+}
+
+// errWAL is returned for a database in WSL that was only read in part.
+var errWAL = errors.New("the newest chats are in its -wal file, which cannot be read from Windows")
+
+// chatDBOptions opens a database read-only. File locks don't work over
+// \\wsl.localhost, so there SQLite must read without them, and then ignores
+// the -wal file.
+func chatDBOptions(path string) string {
+	if distro, _ := splitWSLPath(path); distro != "" {
+		return "mode=ro&immutable=1"
+	}
+	return "mode=ro&_pragma=busy_timeout(2000)"
 }
 
 func scanRows(db *sql.DB, query string, fn func(Finding)) error {

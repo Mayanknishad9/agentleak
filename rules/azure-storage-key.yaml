@@ -1,0 +1,17 @@
+id: azure-storage-key
+name: Azure storage account key
+severity: high
+description: A storage account key from an Azure connection string, which reads and writes every blob, file, queue and table in the account.
+keywords: ['AccountKey=']
+pattern: 'AccountKey=([A-Za-z0-9+/]{86}==)'
+secret_group: 1
+examples:
+  match:
+    - text: 'DefaultEndpointsProtocol=https;AccountName=app;AccountKey=${rep:aB3d:21}${rep:xy:1}==;EndpointSuffix=core.windows.net'
+      secret: '${rep:aB3d:21}${rep:xy:1}=='
+    - text: '{"env":"AZURE_STORAGE_CONNECTION_STRING=AccountKey=${rep:Qw9z:21}${rep:kL:1}=="}'
+      secret: '${rep:Qw9z:21}${rep:kL:1}=='
+  ignore:
+    - 'AccountKey=<your-storage-account-key>'
+    - 'AZURE_STORAGE_CONNECTION_STRING=AccountKey=your-key-here'
+    - 'the connection string carries an AccountKey= field'

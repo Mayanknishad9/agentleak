@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>agentleak: find API keys in your AI agent logs</title>
+<meta name="description" content="Claude Code, Codex and other coding agents save the API keys they print. Check your logs in the browser. Nothing is uploaded.">
+<meta property="og:title" content="Did your coding agent save your API keys?">
+<meta property="og:description" content="Check your Claude Code and Codex logs in the browser. Nothing is uploaded.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230273b5'/%3E%3Cpath d='M16 7s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* Same look as web/index.html, the local dashboard. */
+:root {
+  --bg: #fff; --surface: #f5f8fb; --raised: #fff; --ink: #16202c; --muted: #5b6675; --line: #dfe6ed;
+  --accent: #0273b5; --accent-ink: #fff; --sky: #dff0fd;
+  --crit: #c02626; --high: #ad4a0b; --med: #806000; --low: #566273;
+  --r-md: 14px; --r-lg: 22px; --pill: 99px;
+  --shadow: 0 1px 2px rgb(22 50 80 / .05), 0 14px 40px rgb(22 50 80 / .08);
+  --sans: "Instrument Sans", "Segoe UI Variable Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "Iowan Old Style", "Sitka Display", "Palatino Linotype", Palatino, "Noto Serif", serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1218; --surface: #1a222c; --raised: #141b23; --ink: #e8edf2; --muted: #9aa6b4; --line: #2b3643;
+    --accent: #63bdf5; --accent-ink: #08131c; --sky: #11293c;
+    --crit: #ff8f87; --high: #ffb27a; --med: #e6c55a; --low: #a9b4c2;
+    --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 14px 40px rgb(0 0 0 / .3);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); color: var(--ink); font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: linear-gradient(var(--sky), var(--bg) 520px) no-repeat; }
+.wrap { width: min(860px, 100% - 48px); margin-inline: auto; }
+a { color: var(--accent); text-underline-offset: 3px; }
+code { font: 13px/1.5 var(--mono); }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#headline:focus { outline: none; }
+
+header { padding-top: 20px; }
+header .wrap { display: flex; align-items: center; gap: 20px; height: 58px; padding: 0 22px;
+  border-radius: var(--pill); background: var(--raised); box-shadow: var(--shadow); font-size: 14px; }
+.logo { margin-right: auto; font: 400 21px/1 var(--serif); }
+#status { color: var(--muted); }
+
+.intro { padding: 64px 0 36px; text-align: center; }
+h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -.02em; text-wrap: balance; }
+h1 { font-size: clamp(34px, 5.4vw, 54px); line-height: 1.1; margin: 0 0 16px; }
+h2 { font-size: 26px; line-height: 1.2; margin: 0 0 10px; }
+h2.bad { color: var(--crit); }
+.intro p { margin: 0 auto; max-width: 58ch; color: var(--muted); font-size: 17px; text-wrap: pretty; }
+
+.card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--shadow); padding: 32px; }
+#pick.over { border-color: var(--accent); background: var(--sky); }
+.where-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 22px; }
+.where-row label { font-weight: 600; }
+select { font: 15px var(--sans); height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--ink); }
+.path { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 14px; border-radius: 10px; background: var(--surface); }
+.path code { flex: 1; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn { font: 600 15px/1 var(--sans); min-height: 44px; padding: 0 22px; border-radius: var(--pill); cursor: pointer;
+  border: 1px solid var(--line); background: var(--raised); color: var(--ink); transition: transform .15s, filter .15s, border-color .15s; }
+.btn:hover { border-color: var(--muted); }
+.btn:active { transform: scale(.98); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.1); }
+.btn.small { min-height: 30px; padding: 0 14px; font-size: 13px; }
+.btn:disabled { opacity: .55; cursor: default; }
+.hint { margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.error { margin: 14px 0 0; color: var(--crit); }
+.error:empty { display: none; }
+
+progress { width: 100%; height: 8px; margin: 14px 0 10px; appearance: none; border: 0; border-radius: 9px; overflow: hidden; background: var(--surface); }
+progress::-webkit-progress-bar { background: var(--surface); }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 9px; }
+progress::-moz-progress-bar { background: var(--accent); }
+
+.facts { color: var(--muted); font-size: 14px; }
+.note { display: inline-block; margin: 0 0 14px; padding: 4px 12px; border-radius: var(--pill); background: var(--surface); color: var(--muted); font-size: 13px; }
+#report p { margin: 0 0 8px; }
+#table { margin: 22px -32px 0; border-top: 1px solid var(--line); }
+details { border-bottom: 1px solid var(--line); }
+summary { display: grid; grid-template-columns: 80px minmax(0, 1.6fr) minmax(0, 1fr) 48px; gap: 16px; align-items: center;
+  min-height: 72px; padding: 10px 32px; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary:hover { background: var(--surface); }
+summary:focus-visible { outline-offset: -3px; }
+.secret strong { display: block; font-weight: 600; }
+.secret code, .where { color: var(--muted); }
+summary .num { text-align: right; }
+.sev { font-size: 14px; font-weight: 600; text-transform: capitalize; }
+.critical { color: var(--crit); } .high { color: var(--high); } .medium { color: var(--med); } .low { color: var(--low); }
+details ul { margin: 0; padding: 0 32px 18px 128px; list-style: none; }
+li code { overflow-wrap: anywhere; }
+#next, #unread { margin-top: 26px; }
+#next h3, #unread h3 { margin: 0 0 8px; font-size: 16px; }
+ol, #unread-list { margin: 0; padding-left: 20px; }
+ol li { margin-bottom: 6px; }
+#unread-list { color: var(--muted); font-size: 14px; }
+#report .actions { margin-top: 26px; }
+
+.proof { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding: 64px 0; }
+.proof p { margin: 0 0 12px; color: var(--muted); }
+pre { margin: 0 0 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface); overflow-x: auto; }
+footer { padding: 0 0 48px; color: var(--muted); font-size: 14px; text-align: center; }
+
+@media (max-width: 700px) {
+  .wrap { width: calc(100% - 32px); }
+  #status { display: none; }
+  .intro { padding: 44px 0 28px; }
+  .card { padding: 22px 18px; }
+  #pick .btn:not(.small) { width: 100%; }
+  #table { margin-inline: -18px; }
+  summary { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 18px; }
+  .sev { grid-column: 1 / -1; }
+  .where { display: none; }
+  details ul { padding: 0 18px 16px; }
+  .proof { grid-template-columns: 1fr; gap: 28px; padding: 44px 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <span class="logo">agentleak</span>
+    <span id="status" role="status">Loading the scanner…</span>
+    <a href="https://github.com/Mayanknishad9/agentleak">GitHub</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <h1>Did your coding agent save your API keys?</h1>
+    <p>Claude Code, Codex and other agents keep every session on your disk, including the keys that a command printed. Pick the folder to see what is in it. The files stay on your computer.</p>
+  </div>
+
+  <section class="card" id="pick" aria-label="Choose logs to scan">
+    <div class="where-row">
+      <label for="agent">Logs from</label>
+      <select id="agent"><option>Claude Code</option></select>
+      <div class="path"><code id="path">~/.claude/projects</code><button class="btn small" id="copy">Copy</button></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="folder" data-pick disabled>Choose folder</button>
+      <button class="btn" id="files" data-pick disabled>Choose files</button>
+      <button class="btn" id="sample" data-pick disabled>Try a sample log</button>
+    </div>
+    <p class="hint">You can also drop a folder here. On macOS, press Cmd+Shift+G in the folder window and paste the path. On Windows, paste it into the Folder box.</p>
+    <p class="error" id="error" role="alert"></p>
+    <input type="file" id="folder-input" webkitdirectory hidden>
+    <input type="file" id="file-input" multiple hidden>
+  </section>
+
+  <section class="card" id="busy" hidden aria-live="polite">
+    <h2 id="busy-title">Reading files</h2>
+    <progress id="bar" aria-label="Scan progress"></progress>
+    <p class="facts num" id="busy-text"></p>
+    <button class="btn" id="cancel">Cancel</button>
+  </section>
+
+  <section class="card" id="report" hidden aria-label="Report">
+    <span class="note" id="sample-note" hidden>Sample log. Every key here is fake.</span>
+    <h2 id="headline" tabindex="-1"></h2>
+    <p id="lede"></p>
+    <p class="facts num" id="facts"></p>
+    <div id="table"><div id="rows"></div></div>
+    <div id="next">
+      <h3>What to do</h3>
+      <ol>
+        <li>Revoke each key with its provider and create a new one. The old one may already be in a backup or a synced folder.</li>
+        <li>Install the command line version and run <code>agentleak fix</code>. It removes the keys and keeps the rest of each log.</li>
+      </ol>
+    </div>
+    <div id="unread">
+      <h3 id="unread-title"></h3>
+      <ul id="unread-list"></ul>
+    </div>
+    <div class="actions"><button class="btn" id="again">Scan something else</button></div>
+  </section>
+
+  <div class="proof">
+    <section>
+      <h2>Check that nothing is uploaded</h2>
+      <p>Wait for "Ready" at the top, turn off your internet, then scan. It still works, because the scanner runs in this tab.</p>
+      <p>The page's security policy also blocks requests to any other site. The <a href="https://github.com/Mayanknishad9/agentleak/tree/master/site">source is on GitHub</a>.</p>
+    </section>
+    <section>
+      <h2>Scan every agent at once</h2>
+      <p>The command line version finds the folders itself, reads Cursor and opencode chat databases, and removes the keys it finds.</p>
+      <pre><code>brew install Mayanknishad9/tap/agentleak
+agentleak scan</code></pre>
+      <p><a href="https://github.com/Mayanknishad9/agentleak#install">Install on Windows and Linux</a></p>
+    </section>
+  </div>
+</main>
+
+<footer><div class="wrap">agentleak looks for <span id="rules">common key types</span> and shows them masked. Apache-2.0 licensed.</div></footer>
+<script src="app.js" type="module"></script>
+</body>
+</html>

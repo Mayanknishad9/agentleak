@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,18 +16,53 @@ type File struct {
 	Size  int64
 }
 
+// ReadError records a file or folder that could not be read.
+type ReadError struct {
+	Path string
+	Err  error
+}
+
+// reason is the error without the full path, which holds the username.
+func (e ReadError) reason() string {
+	var pe *fs.PathError
+	if errors.As(e.Err, &pe) {
+		return pe.Err.Error()
+	}
+	return e.Err.Error()
+}
+
 // skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
-// movedBy names the variable that moves an agent's whole folder.
-var movedBy = map[string]string{"~/.claude/": "CLAUDE_CONFIG_DIR", "~/.codex/": "CODEX_HOME"}
+// movedRoot maps an adapter path prefix to an environment variable that relocates
+// that root (optionally nested under subdir, e.g. GEMINI_CLI_HOME holding .gemini).
+type movedRoot struct {
+	prefix string
+	env    string
+	subdir string
+}
+
+// movedBy names the variables that move an agent's folder. XDG_* variables
+// replace ~/.config, ~/.local/share, or ~/.local/state rather than the agent's
+// folder inside them, so the rest of the path is kept.
+var movedBy = []movedRoot{
+	{prefix: "~/.claude/", env: "CLAUDE_CONFIG_DIR"},
+	{prefix: "~/.codex/", env: "CODEX_HOME"},
+	{prefix: "~/.config/", env: "XDG_CONFIG_HOME"},
+	{prefix: "~/.continue/", env: "CONTINUE_GLOBAL_DIR"},
+	{prefix: "~/.copilot/", env: "COPILOT_HOME"},
+	{prefix: "~/.gemini/", env: "GEMINI_CLI_HOME", subdir: ".gemini"},
+	{prefix: "~/.grok/", env: "GROK_HOME"},
+	{prefix: "~/.local/share/", env: "XDG_DATA_HOME"},
+	{prefix: "~/.local/state/", env: "XDG_STATE_HOME"},
+}
 
 // expandPaths is expandPath plus the same path in the agent's moved folder.
 func expandPaths(home, raw string) []string {
 	out := []string{expandPath(home, raw)}
-	for prefix, env := range movedBy {
-		if dir := os.Getenv(env); dir != "" && strings.HasPrefix(raw, prefix) {
-			out = append(out, filepath.Join(dir, filepath.FromSlash(raw[len(prefix):])))
+	for _, m := range movedBy {
+		if dir := os.Getenv(m.env); dir != "" && strings.HasPrefix(raw, m.prefix) {
+			out = append(out, filepath.Join(dir, m.subdir, filepath.FromSlash(raw[len(m.prefix):])))
 		}
 	}
 	return out
@@ -43,7 +79,21 @@ func expandPath(home, p string) string {
 // Discover lists the text files under every source that exists. extra are
 // user-given paths, labelled "custom".
 func Discover(home string, extra []string) []File {
+	files, _ := DiscoverWithErrors(home, extra)
+	return files
+}
+
+// DiscoverWithErrors lists the text files under every source that exists and
+// reports paths that could not be read (including missing --path entries).
+// Missing adapter folders and files deleted mid-walk are not errors.
+func DiscoverWithErrors(home string, extra []string) ([]File, []ReadError) {
+	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra)
+}
+
+// discover is DiscoverWithErrors with its own way to expand an adapter's path.
+func discover(expand func(raw string) []string, extra []string) ([]File, []ReadError) {
 	var out []File
+	var readErrs []ReadError
 	seen := map[string]bool{} // folders may overlap or link to each other
 	add := func(agent, root string, skip []string) {
 		// WalkDir does not follow a link at its root, and a moved log folder is often one.
@@ -57,7 +107,10 @@ func Discover(home string, extra []string) []File {
 		}
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return nil // unreadable entries are skipped, not fatal
+				if !os.IsNotExist(err) {
+					readErrs = append(readErrs, ReadError{Path: p, Err: err})
+				}
+				return nil
 			}
 			if d.IsDir() {
 				if d.Name() == "node_modules" || d.Name() == ".git" {
@@ -69,7 +122,13 @@ func Discover(home string, extra []string) []File {
 				return nil
 			}
 			info, err := d.Info()
-			if err != nil || info.Size() == 0 || seen[p] {
+			if err != nil {
+				if !os.IsNotExist(err) {
+					readErrs = append(readErrs, ReadError{Path: p, Err: err})
+				}
+				return nil
+			}
+			if info.Size() == 0 || seen[p] {
 				return nil
 			}
 			seen[p] = true
@@ -79,17 +138,63 @@ func Discover(home string, extra []string) []File {
 	}
 	for _, a := range adapters {
 		for _, raw := range a.Paths {
-			for _, expanded := range expandPaths(home, raw) {
+			for _, expanded := range expand(raw) {
 				for _, p := range matchPath(expanded) {
-					if _, err := os.Stat(p); err == nil {
+					_, err := os.Stat(p)
+					if err == nil {
 						add(a.Name, p, a.Skip)
+					} else if !os.IsNotExist(err) {
+						readErrs = append(readErrs, ReadError{Path: p, Err: err})
 					}
 				}
 			}
 		}
 	}
 	for _, p := range extra {
+		if _, err := os.Stat(p); err != nil {
+			readErrs = append(readErrs, ReadError{Path: p, Err: err})
+			continue
+		}
 		add("custom", p, nil)
+	}
+	return out, readErrs
+}
+
+// Source is one path checked by Discover and whether it exists on this machine.
+type Source struct {
+	Agent string
+	Path  string
+	Found bool
+}
+
+// Sources expands every adapter's paths the same way Discover does and reports
+// whether each one exists on this machine.
+func Sources(home string) []Source {
+	return sources(func(raw string) []string { return expandPaths(home, raw) })
+}
+
+func sources(expand func(raw string) []string) []Source {
+	var out []Source
+	seen := map[string]bool{}
+	for _, a := range adapters {
+		for _, raw := range a.Paths {
+			for _, expanded := range expand(raw) {
+				key := a.ID + "\x00" + expanded
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				matches := matchPath(expanded)
+				if len(matches) == 0 {
+					out = append(out, Source{Agent: a.Name, Path: expanded, Found: false})
+					continue
+				}
+				for _, p := range matches {
+					_, err := os.Stat(p)
+					out = append(out, Source{Agent: a.Name, Path: p, Found: err == nil})
+				}
+			}
+		}
 	}
 	return out
 }
@@ -105,6 +210,7 @@ func matchPath(p string) []string {
 }
 
 // isBinary reports a NUL byte in the first 8 KB: images, sqlite, archives.
+// UTF-16 text is full of them, so newLogReader decodes it first.
 func isBinary(head []byte) bool {
 	if len(head) > 8192 {
 		head = head[:8192]

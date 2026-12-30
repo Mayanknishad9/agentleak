@@ -1,0 +1,19 @@
+id: groq-key
+name: Groq API key
+severity: high
+description: A Groq API key, which authenticates requests to the Groq inference API.
+keywords: ['gsk_']
+token: true
+pattern: 'gsk_[A-Za-z0-9]{52}\b'
+examples:
+  match:
+    - text: 'GROQ_API_KEY=gsk${}_${rep:a1B2:13}'
+      secret: 'gsk${}_${rep:a1B2:13}'
+    - text: 'Authorization: Bearer gsk${}_${rep:Xy9Z:13}'
+      secret: 'gsk${}_${rep:Xy9Z:13}'
+  ignore:
+    - 'GROQ_API_KEY=gsk_your_api_key_here'
+    - 'GROQ_API_KEY=gsk_<api-key>'
+    - 'GROQ_API_KEY=gsk${}_${rep:a1B2:12}'
+    - 'GROQ_API_KEY=gsk${}_${rep:a1B2:13}Extra'
+    - 'prefixgsk${}_${rep:a1B2:13}'

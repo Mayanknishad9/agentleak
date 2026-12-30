@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -86,8 +87,178 @@ func TestHook(t *testing.T) {
 	}
 }
 
+func TestHookWrapped(t *testing.T) {
+	gh := len("ghp_")
+	dir, state := t.TempDir(), t.TempDir()
+	log := filepath.Join(dir, "session.jsonl")
+	add := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(event string) string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]string{"hook_event_name": event, "transcript_path": log})
+		var out bytes.Buffer
+		if code := runHook(bytes.NewReader(in), &out, state); code != 0 {
+			t.Fatalf("exit code %d", code)
+		}
+		if out.Len() == 0 {
+			return ""
+		}
+		var msg map[string]string
+		if err := json.Unmarshal(out.Bytes(), &msg); err != nil {
+			t.Fatalf("output is not JSON: %v", err)
+		}
+		return msg["systemMessage"]
+	}
+
+	// Both halves are in the file before the first hook run.
+	add(log, fakeGitHub[:gh+18]+"\n"+fakeGitHub[gh+18:]+"\n")
+	if got := run("Stop"); !strings.Contains(got, Mask(fakeGitHub)) {
+		t.Fatalf("first warning = %q, want the masked token", got)
+	}
+	if got := run("Stop"); got != "" {
+		t.Errorf("second warning = %q, want none", got)
+	}
+
+	// One half is written now; the other half is appended before the next run.
+	other := "gh" + "p_" + rep("Z9y8", 9)
+	add(log, other[:gh+18]+"\n")
+	if got := run("Stop"); got != "" {
+		t.Errorf("partial warning = %q, want none", got)
+	}
+	add(log, other[gh+18:]+"\n")
+	if got := run("Stop"); !strings.Contains(got, Mask(other)) {
+		t.Errorf("completed warning = %q, want the masked token", got)
+	}
+	if got := run("Stop"); got != "" {
+		t.Errorf("repeated warning = %q, want none", got)
+	}
+
+	// An escaped-newline token completed across two runs.
+	esc := "gh" + "p_" + rep("W4v5", 9)
+	add(log, `{"t":"`+esc[:gh+18]+`\n`)
+	if got := run("Stop"); got != "" {
+		t.Errorf("incomplete escaped warning = %q, want none", got)
+	}
+	add(log, esc[gh+18:]+`"}`+"\n")
+	if got := run("Stop"); !strings.Contains(got, Mask(esc)) {
+		t.Errorf("escaped warning = %q, want the masked token", got)
+	}
+	if got := run("Stop"); got != "" {
+		t.Errorf("escaped repeat = %q, want none", got)
+	}
+
+	// A physical wrap completed one byte at a time warns only when complete.
+	slow := "gh" + "p_" + rep("E6r7", 9)
+	add(log, slow[:gh+18]+"\n")
+	if got := run("Stop"); got != "" {
+		t.Errorf("byte chunk warning = %q, want none", got)
+	}
+	for i := gh + 18; i < len(slow)-1; i++ {
+		add(log, slow[i:i+1])
+		if got := run("Stop"); got != "" {
+			t.Fatalf("byte chunk %d warning = %q, want none", i, got)
+		}
+	}
+	add(log, slow[len(slow)-1:]+`"`+"\n")
+	if got := run("Stop"); !strings.Contains(got, Mask(slow)) {
+		t.Errorf("byte completion warning = %q, want the masked token", got)
+	}
+
+	// Wrapped token on the final line without a trailing newline.
+	last := filepath.Join(dir, "session", "tool-results", "w.txt")
+	lastToken := "gh" + "p_" + rep("Q7w6", 9)
+	add(last, lastToken[:gh+18]+"\n"+lastToken[gh+18:])
+	if got := run("Stop"); !strings.Contains(got, Mask(lastToken)) {
+		t.Errorf("final line warning = %q, want the masked token", got)
+	}
+	if got := run("Stop"); got != "" {
+		t.Errorf("final line repeat = %q, want none", got)
+	}
+
+	// State files hold offsets and fingerprints only, never secret bytes.
+	files, _ := filepath.Glob(filepath.Join(state, "*.json"))
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		if bytes.Contains(b, []byte("ghp_")) || bytes.Contains(b, []byte("A1b2")) || bytes.Contains(b, []byte("Z9y8")) {
+			t.Errorf("state file %s holds secret bytes", f)
+		}
+	}
+}
+
 func TestHookBadInput(t *testing.T) {
 	if code := runHook(strings.NewReader("not json"), &bytes.Buffer{}, t.TempDir()); code != 1 {
 		t.Errorf("exit code %d, want 1: 2 would block Claude", code)
+	}
+}
+
+// A log the hook cannot read must be named once, without stopping the other
+// logs from being checked, and a log that does not exist yet is not an error.
+func TestHookReportsUnreadableLog(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file permissions do not stop a read on Windows")
+	}
+	dir, state := t.TempDir(), t.TempDir()
+	log := filepath.Join(dir, "session.jsonl")
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(path string) string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]string{"hook_event_name": "Stop", "transcript_path": path})
+		var out bytes.Buffer
+		if code := runHook(bytes.NewReader(in), &out, state); code != 0 {
+			t.Fatalf("exit code %d", code)
+		}
+		if out.Len() == 0 {
+			return ""
+		}
+		var msg map[string]string
+		if err := json.Unmarshal(out.Bytes(), &msg); err != nil {
+			t.Fatalf("output is not JSON: %v", err)
+		}
+		return msg["systemMessage"]
+	}
+
+	write(log, `{"text":"`+fakeGitHub+`"}`+"\n")
+	locked := filepath.Join(dir, "session", "tool-results", "locked.txt")
+	write(locked, "KEY="+fakeStripe+"\n")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(log)
+	if !strings.Contains(got, "locked.txt") || !strings.Contains(got, "not checked") {
+		t.Errorf("unreadable log: got %q, want it named and marked as not checked", got)
+	}
+	if !strings.Contains(got, Mask(fakeGitHub)) {
+		t.Errorf("the readable log was not checked: got %q", got)
+	}
+	if strings.Contains(got, dir) {
+		t.Errorf("the warning printed the full path: %q", got)
+	}
+
+	if got := run(log); got != "" {
+		t.Errorf("second turn: got %q, want no repeat of the same warning", got)
+	}
+	if got := run(filepath.Join(dir, "not-written.jsonl")); got != "" {
+		t.Errorf("missing log: got %q, want nothing", got)
 	}
 }
