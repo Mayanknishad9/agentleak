@@ -191,6 +191,7 @@ footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: ce
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
+window.addEventListener("hashchange", () => location.reload());
 const token = location.hash.slice(1);
 const $ = id => document.getElementById(id);
 const SEVS = ["critical", "high", "medium", "low"];
