@@ -1,0 +1,26 @@
+id: airtable-personal-access-token
+name: Airtable personal access token
+severity: high
+description: An Airtable personal access token, which gives access to the bases and data its owner can reach.
+keywords: ['pat']
+# An Airtable personal access token is a `pat` identifier (14 alphanumeric
+# characters) joined by a dot to a 64-character lowercase hex secret. The dot
+# is 18 bytes after the start of the keyword.
+dot_within: 18
+token: true
+pattern: 'pat[A-Za-z0-9]{14}\.[a-f0-9]{64}'
+examples:
+  match:
+    - 'pat${rep:a1B2c3D:2}.${rep:0123456789abcdef:4}'
+    - 'pat${rep:Z9y8X7w:2}.${rep:fedcba9876543210:4}'
+  ignore:
+    # The identifier on its own is not a credential.
+    - 'pat${rep:a1B2c3D:2}'
+    # A shorter identifier before the dot.
+    - 'pat${rep:a1B2c3:2}.${rep:0123456789abcdef:4}'
+    # A secret that is too short.
+    - 'pat${rep:a1B2c3D:2}.${rep:0123456789abcdef:3}'
+    # The secret is lowercase hex; uppercase is a different shape.
+    - 'pat${rep:a1B2c3D:2}.${rep:0123456789ABCDEF:4}'
+    # A legacy Airtable API key is a different shape.
+    - 'key${rep:a1B2c3D4e5F6g7:2}'
