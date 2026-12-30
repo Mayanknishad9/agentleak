@@ -119,6 +119,7 @@ Rotate them, then close the session and run "agentleak fix".
 |---|---|
 | `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak scan --since 24h` | Only checks logs changed in that time (`24h`, `7d`). The report says older logs were not checked. |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
 | `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GROK_HOME` or `XDG_DATA_HOME`, and marks each as `found` or `not found`. |
