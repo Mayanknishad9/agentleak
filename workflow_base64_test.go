@@ -127,7 +127,7 @@ func TestWorkflowScanBase64Fixtures(t *testing.T) {
 	dir := writeWorkflowFiles(t, home, files)
 
 	var out, errOut bytes.Buffer
-	if code := runScanTo(home, []string{dir}, false, true, &out, &errOut); code != 1 {
+	if code := runScanTo(home, []string{dir}, false, true, false, &out, &errOut); code != 1 {
 		t.Fatalf("scan exit = %d, want 1 for secrets (err=%q)", code, errOut.String())
 	}
 	if errOut.Len() != 0 {
@@ -207,7 +207,7 @@ func TestWorkflowScanBase64Fixtures(t *testing.T) {
 
 	// The terminal report uses the same mask and the same path style.
 	out.Reset()
-	if code := runScanTo(home, []string{dir}, false, false, &out, &errOut); code != 1 {
+	if code := runScanTo(home, []string{dir}, false, false, false, &out, &errOut); code != 1 {
 		t.Fatalf("text scan exit = %d, want 1", code)
 	}
 	text := out.String()
@@ -291,7 +291,7 @@ func TestWorkflowFixBase64Fixtures(t *testing.T) {
 
 	// A scan of the redacted folder finds nothing.
 	out.Reset()
-	if code := runScanTo(home, []string{dir}, false, true, &out, &errOut); code != 0 {
+	if code := runScanTo(home, []string{dir}, false, true, false, &out, &errOut); code != 0 {
 		t.Fatalf("scan after fix exit = %d, want 0 (out=%q err=%q)", code, out.String(), errOut.String())
 	}
 	var leaks []*Leak
@@ -317,7 +317,7 @@ func TestWorkflowChatDBBase64(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	if code := runScanTo(dir, []string{path}, false, true, &out, &errOut); code != 1 {
+	if code := runScanTo(dir, []string{path}, false, true, false, &out, &errOut); code != 1 {
 		t.Fatalf("chat scan exit = %d, want 1 (err=%q)", code, errOut.String())
 	}
 	var leaks []*Leak

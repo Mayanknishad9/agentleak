@@ -18,6 +18,51 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestScanReportFiles(t *testing.T) {
+	home := t.TempDir()
+	var files []string
+	for _, name := range []string{"first.log", "second.log", "third.log"} {
+		files = append(files, writeLog(t, filepath.Join(home, name), "TOKEN="+fakeToken()+"\n"))
+	}
+
+	const hint = "... and 2 more (--all-files lists them)"
+	for _, tc := range []struct {
+		name     string
+		files    []string
+		allFiles bool
+		want     []string
+		hidden   []string
+	}{
+		{"one file", files[:1], false, []string{"~/first.log"}, []string{"--all-files"}},
+		{"several files", files, false, []string{"~/first.log", hint}, []string{"~/second.log", "~/third.log"}},
+		{"all files", files, true, []string{"~/first.log", "~/second.log", "~/third.log"}, []string{"--all-files"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			if code := runScanTo(home, tc.files, false, false, tc.allFiles, &out, &errOut); code != 1 {
+				t.Fatalf("scan exit = %d, want 1 (err=%q)", code, errOut.String())
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("report missing %q:\n%s", want, out.String())
+				}
+			}
+			for _, hidden := range tc.hidden {
+				if strings.Contains(out.String(), hidden) {
+					t.Errorf("report unexpectedly shows %q:\n%s", hidden, out.String())
+				}
+			}
+		})
+	}
+
+	var jsonDefault, jsonAll, errOut bytes.Buffer
+	runScanTo(home, files, false, true, false, &jsonDefault, &errOut)
+	runScanTo(home, files, false, true, true, &jsonAll, &errOut)
+	if jsonDefault.String() != jsonAll.String() || !strings.Contains(jsonAll.String(), "~/third.log") {
+		t.Errorf("--all-files should leave JSON output unchanged with all paths present:\n%s\n%s", &jsonDefault, &jsonAll)
+	}
+}
+
 func TestFixDeclinedExitsOne(t *testing.T) {
 	for _, tc := range []struct{ name, answer, want string }{
 		{"no", "n\n", "Nothing changed."},
