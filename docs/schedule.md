@@ -30,6 +30,7 @@ cat > "$HOME/.local/bin/agentleak-daily" <<'EOF'
 #!/bin/sh
 umask 077
 PATH="$HOME/.local/bin:$HOME/go/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
 report="$HOME/.agentleak-report.txt"
 agentleak scan >"$report" 2>&1
 status=$?
@@ -51,7 +52,7 @@ existed with wider permissions. The script also adds `~/go/bin`
 (`$HOME/go/bin`) and `/usr/local/bin` to `PATH`, because cron does not use
 your terminal's `PATH` and `agentleak` is often installed in one of those
 places. If `notify-send` is installed, you get a desktop notification when
-the status is `1` or `2`. You can also check the report yourself:
+the status is `1` or `2`. The notification can only appear while you are logged in to a desktop session; the report file is written either way. You can also check the report yourself:
 
 ```sh
 cat ~/.agentleak-report.txt
