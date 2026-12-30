@@ -11,9 +11,9 @@ token: true
 pattern: 'pat[A-Za-z0-9]{14}\.[a-f0-9]{64}'
 examples:
   match:
-    - text: 'pat${rep:a1B2c3D:2}.${rep:0123456789abcdef:4}'
+    - text: 'AIRTABLE_TOKEN=pat${rep:a1B2c3D:2}.${rep:0123456789abcdef:4}'
       secret: 'pat${rep:a1B2c3D:2}.${rep:0123456789abcdef:4}'
-    - text: 'pat${rep:Z9y8X7w:2}.${rep:fedcba9876543210:4}'
+    - text: 'AIRTABLE_TOKEN=pat${rep:Z9y8X7w:2}.${rep:fedcba9876543210:4}'
       secret: 'pat${rep:Z9y8X7w:2}.${rep:fedcba9876543210:4}'
   ignore:
     # The identifier on its own is not a credential.
