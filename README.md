@@ -119,6 +119,7 @@ Rotate them, then close the session and run "agentleak fix".
 |---|---|
 | `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak scan --baseline report.json` | Reports only the secrets that an earlier `scan --json` report doesn't list. See [Only new secrets](#only-new-secrets). |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
 | `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GROK_HOME` or `XDG_DATA_HOME`, and marks each as `found` or `not found`. |
@@ -130,7 +131,20 @@ Rotate them, then close the session and run "agentleak fix".
 
 `--wsl` makes `scan`, `fix`, `serve` and `sources` also start and check stopped WSL distributions. See [WSL](#wsl).
 
-Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk (including when some files could not be read, or when `fix` skipped a file), `2` error (including a missing `--path`, or unreadable files when no secrets were found).
+Exit status: `0` nothing found or everything redacted, `1` secrets are still on disk (including when some files could not be read, or when `fix` skipped a file), `2` error (including a missing `--path`, or unreadable files when no secrets were found). With `--baseline`, only new secrets count for `1`, and a missing or broken baseline is `2`.
+
+### Only new secrets
+
+A daily scan repeats the same old findings. Save a report once, then compare with it:
+
+```sh
+agentleak scan --json > report.json        # the baseline
+agentleak scan --baseline report.json      # exit code 1 only for new secrets
+```
+
+- The report says how many secrets the baseline left out. They are still on disk. With `--json`, that message goes to standard error.
+- A secret is matched by its fingerprint, so one that is in the baseline stays left out when it shows up in more logs. Save a new baseline after `fix`, or the same secret stays hidden if it leaks again.
+- Save the baseline with a full `scan --json`. A report made with `--baseline` lists only the new secrets.
 
 ## What it checks
 
