@@ -203,3 +203,8 @@ If agentleak helped you, a star on the repository helps other people find it.
 ## License
 
 [Apache-2.0](LICENSE)
+
+## Run it on a schedule
+
+Want `agentleak scan` to run by itself every day? See [docs/schedule.md](docs/schedule.md) for copy-paste examples for Linux (cron), macOS (launchd) and Windows (Task Scheduler). Each one saves a private report and shows how to notice when secrets are found. Only schedule the scan, not `fix`.
+
