@@ -29,10 +29,11 @@ mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/agentleak-daily" <<'EOF'
 #!/bin/sh
 umask 077
-PATH="$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+PATH="$HOME/.local/bin:$HOME/go/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
 report="$HOME/.agentleak-report.txt"
 agentleak scan >"$report" 2>&1
 status=$?
+chmod 600 "$report"
 if [ "$status" -eq 1 ]; then
   command -v notify-send >/dev/null && notify-send "agentleak" "Secrets found. See $report"
 elif [ "$status" -eq 2 ]; then
@@ -44,9 +45,13 @@ chmod 700 "$HOME/.local/bin/agentleak-daily"
 (crontab -l 2>/dev/null; echo "0 9 * * * $HOME/.local/bin/agentleak-daily") | crontab -
 ```
 
-`umask 077` means the report is created so only you can read it. If
-`notify-send` is installed, you get a desktop notification when the status is
-`1` or `2`. You can also check the report yourself:
+`umask 077` means the report is created so only you can read it, and
+`chmod 600 "$report"` keeps it that way even if the report file already
+existed with wider permissions. The script also adds `~/go/bin`
+(`$HOME/go/bin`) and `/usr/local/bin` to `PATH`, because cron does not use
+your terminal's `PATH` and `agentleak` is often installed in one of those
+places. If `notify-send` is installed, you get a desktop notification when
+the status is `1` or `2`. You can also check the report yourself:
 
 ```sh
 cat ~/.agentleak-report.txt
@@ -72,10 +77,11 @@ mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
 cat > "$HOME/.local/bin/agentleak-daily" <<'EOF'
 #!/bin/sh
 umask 077
-PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 report="$HOME/.agentleak-report.txt"
 agentleak scan >"$report" 2>&1
 status=$?
+chmod 600 "$report"
 if [ "$status" -eq 1 ]; then
   osascript -e 'display notification "Secrets found. See ~/.agentleak-report.txt" with title "agentleak"'
 elif [ "$status" -eq 2 ]; then
@@ -109,6 +115,18 @@ cat > "$HOME/Library/LaunchAgents/com.agentleak.daily.plist" <<'EOF'
 EOF
 launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.agentleak.daily.plist"
 ```
+
+The script adds `~/go/bin` (`$HOME/go/bin`) and `/usr/local/bin` to `PATH`,
+because launchd does not use your terminal's `PATH` and `agentleak` is often
+installed in one of those places. `chmod 600 "$report"` makes sure only you
+can read the report, even if the report file already existed with wider
+permissions.
+
+If you run the setup again, the last line may fail with an error such as
+`Bootstrap failed: 5: Input/output error`. That usually means the job is
+already loaded. To load it again (for example after changing the plist),
+remove it first with the `launchctl bootout` command under "To remove the
+job" below, then run the `launchctl bootstrap` line again.
 
 You get a notification when the status is `1` or `2`. The full report is in
 `~/.agentleak-report.txt`, and only you can read it. To try the script now,
