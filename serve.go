@@ -8,12 +8,14 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -54,7 +56,7 @@ func runServe(home string, extra []string, wsl bool, addr string, open bool) int
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		fatal(fmt.Errorf("--addr %s: the dashboard only listens on a loopback address such as 127.0.0.1", addr))
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := listen(addr)
 	if err != nil {
 		fatal(err)
 	}
@@ -69,6 +71,27 @@ func runServe(home string, extra []string, wsl bool, addr string, open bool) int
 		fatal(err)
 	}
 	return 0
+}
+
+// wsaeaddrinuse is the Windows error for a taken port. On Windows,
+// syscall.EADDRINUSE is a made-up number that the system never returns.
+const wsaeaddrinuse = syscall.Errno(10048)
+
+func listen(addr string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	inUse := syscall.EADDRINUSE
+	if runtime.GOOS == "windows" {
+		inUse = wsaeaddrinuse
+	}
+	if !errors.Is(err, inUse) {
+		return ln, err
+	}
+	host, port, _ := net.SplitHostPort(addr)
+	free := "7778"
+	if port == free {
+		free = "7779"
+	}
+	return nil, fmt.Errorf("%s is already in use. Another agentleak serve may still be running: use its dashboard or stop it.\nTo use another port: agentleak serve --addr %s", addr, net.JoinHostPort(host, free))
 }
 
 func newServer(home string, extra []string, host string) *server {

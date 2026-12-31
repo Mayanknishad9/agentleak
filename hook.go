@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 )
 
 // hookInput is the part of Claude Code's hook input that agentleak uses.
@@ -39,10 +41,10 @@ func runHook(in io.Reader, out io.Writer, dir string) int {
 	if h.Transcript == "" {
 		return 0
 	}
-	// shortcut: one small state file per session is never deleted, clean up if they pile up.
 	statePath := filepath.Join(dir, fingerprint([]byte(h.Transcript))+".json")
 	if h.Event == "SessionStart" {
 		os.Remove(statePath) // a resumed session is checked again in full
+		pruneState(dir)      // and the sessions that are not coming back
 		return 0
 	}
 	st := hookState{}
@@ -107,6 +109,34 @@ func runHook(in io.Reader, out io.Writer, dir string) int {
 		fmt.Fprintln(os.Stderr, "agentleak: can't save hook state:", err)
 	}
 	return 0
+}
+
+// stateFile is the name of one session's state: a fingerprint, as a file.
+var stateFile = regexp.MustCompile(`^[0-9a-f]{12}\.json$`)
+
+// stateAge is how long a session's state is kept after its last turn.
+const stateAge = 30 * 24 * time.Hour
+
+// pruneState deletes the state of sessions that have not been used for a
+// month. It removes only names this program makes, because without the
+// plugin's own folder the state folder is a cache folder shared with others,
+// and a file it cannot remove must not stop the hook.
+func pruneState(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-stateAge)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !stateFile.MatchString(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
+		}
+		os.Remove(filepath.Join(dir, e.Name()))
+	}
 }
 
 // sessionFiles lists the transcript and the files Claude Code keeps beside it

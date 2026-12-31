@@ -1,0 +1,16 @@
+id: copilot-chat
+name: Copilot Chat
+homepage: https://code.visualstudio.com/docs/copilot/overview
+paths:
+  - $APPDATA/Code/User/workspaceStorage/*/chatSessions
+  - $APPDATA/Code/User/globalStorage/emptyWindowChatSessions
+  - $APPDATA/Code - Insiders/User/workspaceStorage/*/chatSessions
+  - $APPDATA/Code - Insiders/User/globalStorage/emptyWindowChatSessions
+  - ~/Library/Application Support/Code/User/workspaceStorage/*/chatSessions
+  - ~/Library/Application Support/Code/User/globalStorage/emptyWindowChatSessions
+  - ~/Library/Application Support/Code - Insiders/User/workspaceStorage/*/chatSessions
+  - ~/Library/Application Support/Code - Insiders/User/globalStorage/emptyWindowChatSessions
+  - ~/.config/Code/User/workspaceStorage/*/chatSessions
+  - ~/.config/Code/User/globalStorage/emptyWindowChatSessions
+  - ~/.config/Code - Insiders/User/workspaceStorage/*/chatSessions
+  - ~/.config/Code - Insiders/User/globalStorage/emptyWindowChatSessions
