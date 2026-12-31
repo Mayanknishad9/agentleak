@@ -39,7 +39,7 @@ func TestScanSinceOldAndNew(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, nil, false, false, 7*24*time.Hour, &out, &errOut)
+	code := runScanTo(home, nil, false, false, 7*24*time.Hour, false, &out, &errOut)
 	if code != 1 {
 		t.Fatalf("exit = %d, want 1; out: %s err: %s", code, out.String(), errOut.String())
 	}
@@ -55,7 +55,7 @@ func TestScanSinceOldAndNew(t *testing.T) {
 
 	out.Reset()
 	errOut.Reset()
-	code = runScanTo(home, nil, false, true, 24*time.Hour, &out, &errOut)
+	code = runScanTo(home, nil, false, true, 24*time.Hour, false, &out, &errOut)
 	if code != 1 {
 		t.Fatalf("json exit = %d, want 1; err: %s", code, errOut.String())
 	}
@@ -80,7 +80,7 @@ func TestScanSinceNoSecretsInOldLogs(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code := runScanTo(home, nil, false, false, 7*24*time.Hour, &out, &errOut)
+	code := runScanTo(home, nil, false, false, 7*24*time.Hour, false, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0; out: %s err: %s", code, out.String(), errOut.String())
 	}
@@ -90,7 +90,7 @@ func TestScanSinceNoSecretsInOldLogs(t *testing.T) {
 
 	out.Reset()
 	errOut.Reset()
-	code = runScanTo(home, nil, false, true, 7*24*time.Hour, &out, &errOut)
+	code = runScanTo(home, nil, false, true, 7*24*time.Hour, false, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("json exit = %d, want 0", code)
 	}
@@ -112,7 +112,7 @@ func TestScanSinceDays(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	if code := runScanTo(home, nil, false, false, 24*time.Hour, &out, &errOut); code != 0 {
+	if code := runScanTo(home, nil, false, false, 24*time.Hour, false, &out, &errOut); code != 0 {
 		t.Fatalf("24h exit = %d, want 0; out: %s", code, out.String())
 	}
 	if !strings.Contains(out.String(), "No secrets found") {
@@ -121,7 +121,7 @@ func TestScanSinceDays(t *testing.T) {
 
 	out.Reset()
 	errOut.Reset()
-	if code := runScanTo(home, nil, false, false, 7*24*time.Hour, &out, &errOut); code != 1 {
+	if code := runScanTo(home, nil, false, false, 7*24*time.Hour, false, &out, &errOut); code != 1 {
 		t.Fatalf("7d exit = %d, want 1; out: %s", code, out.String())
 	}
 	if !strings.Contains(out.String(), "mid.jsonl") {

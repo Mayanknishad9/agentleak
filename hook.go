@@ -24,6 +24,7 @@ type hookInput struct {
 type hookState struct {
 	Offsets map[string]int64 `json:"offsets"`
 	Seen    map[string]bool  `json:"seen"`
+	Warned  map[string]bool  `json:"warned"` // logs already reported as unreadable in this session
 }
 
 // runHook is called by the Claude Code plugin. On Stop it warns about secrets
@@ -54,8 +55,11 @@ func runHook(in io.Reader, out io.Writer, dir string) int {
 	if st.Seen == nil {
 		st.Seen = map[string]bool{}
 	}
+	if st.Warned == nil {
+		st.Warned = map[string]bool{}
+	}
 
-	var found []string
+	var found, unread []string
 	for _, p := range sessionFiles(h.Transcript) {
 		next, err := scanFrom(p, st.Offsets[p], func(f Finding) {
 			if key := fingerprint([]byte(f.Value)); !st.Seen[key] {
@@ -63,14 +67,34 @@ func runHook(in io.Reader, out io.Writer, dir string) int {
 				found = append(found, f.Rule.Name+" "+Mask(f.Value))
 			}
 		})
-		if err == nil {
-			st.Offsets[p] = next
+		if err != nil {
+			// A log the agent has not written yet is not a failure.
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			// One warning per log and session: the user cannot act on a repeat,
+			// and the reason alone is enough to fix it.
+			if key := fingerprint([]byte(p)); !st.Warned[key] {
+				st.Warned[key] = true
+				unread = append(unread, filepath.Base(p)+" ("+ReadError{Path: p, Err: err}.reason()+")")
+			}
+			continue
 		}
+		st.Offsets[p] = next
 	}
+	var msgs []string
 	if len(found) > 0 {
-		json.NewEncoder(out).Encode(map[string]string{"systemMessage": fmt.Sprintf(
+		msgs = append(msgs, fmt.Sprintf(
 			"agentleak: %d secret(s) saved in this session's log: %s. Rotate them, then close the session and run \"agentleak fix\".",
-			len(found), strings.Join(found, ", "))})
+			len(found), strings.Join(found, ", ")))
+	}
+	if len(unread) > 0 {
+		msgs = append(msgs, fmt.Sprintf(
+			"agentleak: could not read %s, so it was not checked for secrets.",
+			strings.Join(unread, ", ")))
+	}
+	if len(msgs) > 0 {
+		json.NewEncoder(out).Encode(map[string]string{"systemMessage": strings.Join(msgs, "\n")})
 	}
 	b, err := json.Marshal(st)
 	if err == nil {

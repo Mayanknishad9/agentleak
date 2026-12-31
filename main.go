@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,10 +19,26 @@ import (
 
 var version = "dev"
 
+// resolveVersion returns the version to print. A release build sets version
+// with ldflags; an install from a tagged module carries that version in the
+// build info, so fall back to it when the default is still dev.
+func resolveVersion(current string, info *debug.BuildInfo) string {
+	if current != "dev" {
+		return current
+	}
+	if info == nil {
+		return current
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	return current
+}
+
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--since 24h] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak scan [--json] [--since 24h] [--all-files] [--wsl] [--path DIR]...  report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
   agentleak sources [--wsl]                    list the folders it checks and whether they exist
@@ -51,6 +68,7 @@ func main() {
 	}
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
 	asJSON := fl.Bool("json", false, "print JSON")
+	allFiles := fl.Bool("all-files", false, "list every file in the scan report")
 	yes := fl.Bool("yes", false, "redact without asking")
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
 	addr := fl.String("addr", "127.0.0.1:7777", "dashboard address (loopback only)")
@@ -87,7 +105,7 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *wsl, *asJSON, since))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, since, *allFiles))
 	case "fix":
 		os.Exit(runFix(home, extra, *wsl, *yes, *force))
 	case "serve":
@@ -100,7 +118,8 @@ func main() {
 			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
 		}
 	case "version", "--version", "-v":
-		fmt.Println("agentleak", version)
+		info, _ := debug.ReadBuildInfo()
+		fmt.Println("agentleak", resolveVersion(version, info))
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -156,11 +175,11 @@ func sinceLabel(d time.Duration) string {
 	return d.String()
 }
 
-func runScan(home string, extra []string, wsl, asJSON bool, since time.Duration) int {
-	return runScanTo(home, extra, wsl, asJSON, since, os.Stdout, os.Stderr)
+func runScan(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool) int {
+	return runScanTo(home, extra, wsl, asJSON, since, allFiles, os.Stdout, os.Stderr)
 }
 
-func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duration, stdout, stderr io.Writer) int {
+func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, stdout, stderr io.Writer) int {
 	start := time.Now()
 	r := scanAllSince(home, extra, wsl, since)
 	leaks, readErrs := r.Leaks, r.ReadErrs
@@ -179,7 +198,7 @@ func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duratio
 		enc.Encode(leaks)
 		printNotes(stderr, r.Notes)
 	} else {
-		printReportTo(stdout, home, r, time.Since(start))
+		printReportTo(stdout, home, r, time.Since(start), allFiles)
 	}
 	if len(leaks) > 0 {
 		return 1
@@ -202,7 +221,7 @@ func printNotes(w io.Writer, notes []string) {
 	}
 }
 
-func printReportTo(w io.Writer, home string, r *Report, took time.Duration) {
+func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allFiles bool) {
 	leaks, unread := r.Leaks, len(r.ReadErrs)
 	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", r.Scanned, human(r.Size), took.Round(100*time.Millisecond), agentsOf(r.Files))
 	if len(leaks) == 0 {
@@ -219,15 +238,21 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration) {
 	for _, l := range leaks {
 		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
-		// The first file, and the first in every other WSL distribution.
+		// By default, show the first file and the first in each WSL distribution.
 		shown := map[string]bool{}
+		hidden := 0
 		for i, f := range l.Files {
 			distro, _ := splitWSLPath(f)
-			if i == 0 || distro != "" && !shown[distro] {
+			if allFiles || i == 0 || distro != "" && !shown[distro] {
 				fmt.Fprintf(w, "  %-28s %s\n", "", shortPath(home, f))
+			} else {
+				hidden++
 			}
 			shown[distro] = true
 			inWSL = inWSL || distro != ""
+		}
+		if hidden > 0 {
+			fmt.Fprintf(w, "  %-28s ... and %d more (--all-files lists them)\n", "", hidden)
 		}
 	}
 	if unread > 0 {

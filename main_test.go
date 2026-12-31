@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,51 @@ func TestMain(m *testing.M) {
 	}
 	listDistros = func() []wslDistro { return nil }
 	os.Exit(m.Run())
+}
+
+func TestScanReportFiles(t *testing.T) {
+	home := t.TempDir()
+	var files []string
+	for _, name := range []string{"first.log", "second.log", "third.log"} {
+		files = append(files, writeLog(t, filepath.Join(home, name), "TOKEN="+fakeToken()+"\n"))
+	}
+
+	const hint = "... and 2 more (--all-files lists them)"
+	for _, tc := range []struct {
+		name     string
+		files    []string
+		allFiles bool
+		want     []string
+		hidden   []string
+	}{
+		{"one file", files[:1], false, []string{"~/first.log"}, []string{"--all-files"}},
+		{"several files", files, false, []string{"~/first.log", hint}, []string{"~/second.log", "~/third.log"}},
+		{"all files", files, true, []string{"~/first.log", "~/second.log", "~/third.log"}, []string{"--all-files"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			if code := runScanTo(home, tc.files, false, false, 0, tc.allFiles, &out, &errOut); code != 1 {
+				t.Fatalf("scan exit = %d, want 1 (err=%q)", code, errOut.String())
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("report missing %q:\n%s", want, out.String())
+				}
+			}
+			for _, hidden := range tc.hidden {
+				if strings.Contains(out.String(), hidden) {
+					t.Errorf("report unexpectedly shows %q:\n%s", hidden, out.String())
+				}
+			}
+		})
+	}
+
+	var jsonDefault, jsonAll, errOut bytes.Buffer
+	runScanTo(home, files, false, true, 0, false, &jsonDefault, &errOut)
+	runScanTo(home, files, false, true, 0, true, &jsonAll, &errOut)
+	if jsonDefault.String() != jsonAll.String() || !strings.Contains(jsonAll.String(), "~/third.log") {
+		t.Errorf("--all-files should leave JSON output unchanged with all paths present:\n%s\n%s", &jsonDefault, &jsonAll)
+	}
 }
 
 func TestFixDeclinedExitsOne(t *testing.T) {
@@ -51,5 +97,26 @@ func TestFixAcceptedExitsZeroAndRedacts(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(p); strings.Contains(string(got), fakeToken()) {
 		t.Errorf("token still present after accepting: %q", got)
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current string
+		info    *debug.BuildInfo
+		want    string
+	}{
+		{"release ldflags win", "v1.2.3", nil, "v1.2.3"},
+		{"dev falls back to module version", "dev", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}}, "v1.2.3"},
+		{"dev keeps dev when devel", "dev", &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}, "dev"},
+		{"dev keeps dev without module version", "dev", &debug.BuildInfo{}, "dev"},
+		{"dev keeps dev without build info", "dev", nil, "dev"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveVersion(tc.current, tc.info); got != tc.want {
+				t.Errorf("resolveVersion(%q, %v) = %q, want %q", tc.current, tc.info, got, tc.want)
+			}
+		})
 	}
 }
