@@ -116,8 +116,10 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(640px, 100% - 32px);
   padding: 13px 20px; border-radius: var(--r-md); background: var(--ink); color: var(--bg); font-size: 14px; overflow-wrap: anywhere; box-shadow: var(--shadow); }
-.toast.err { background: var(--crit); color: var(--crit-ink); }
-.toast:empty { display: none; }
+.toast.err { display: flex; align-items: center; gap: 16px; background: var(--crit); color: var(--crit-ink); }
+.toast-close { flex: none; font: 600 14px/1 var(--sans); height: 32px; padding: 0 14px; border-radius: var(--pill); cursor: pointer;
+  border: 1px solid currentColor; background: transparent; color: inherit; }
+.toast-close:focus-visible { outline-color: currentColor; }
 footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: center; }
 .skeleton { height: 76px; border-top: 1px solid var(--line); background: linear-gradient(90deg, transparent, var(--surface), transparent) 0 0 / 200% 100%;
   animation: shimmer 1.4s linear infinite; }
@@ -188,7 +190,10 @@ footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: ce
 <footer>
   <div class="wrap" id="foot">Values are masked. The dashboard runs on this machine and sends nothing anywhere.</div>
 </footer>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" hidden>
+  <span id="toast-msg" role="status" aria-live="polite"></span>
+  <button type="button" class="toast-close" id="toast-close" aria-label="Close error message">Close</button>
+</div>
 
 <script>
 window.addEventListener("hashchange", () => location.reload());
@@ -196,7 +201,7 @@ const token = location.hash.slice(1);
 const $ = id => document.getElementById(id);
 const SEVS = ["critical", "high", "medium", "low"];
 const COLOR = { critical: "var(--crit)", high: "var(--high)", medium: "var(--med)", low: "var(--low)" };
-let data = null, sevFilter = new Set(), toastTimer;
+let data = null, sevFilter = new Set(), toastTimer, beforeToast;
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -218,8 +223,21 @@ function size(n) {
 }
 function plural(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
 function toast(msg, err) {
-  const t = $("toast"); t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
-  clearTimeout(toastTimer); if (!err) toastTimer = setTimeout(() => (t.textContent = ""), 6000);
+  const t = $("toast");
+  if (!err) leaveToast();
+  t.className = "toast" + (err ? " err" : ""); t.hidden = false; $("toast-msg").textContent = msg;
+  $("toast-close").hidden = !err;
+  clearTimeout(toastTimer); if (!err) toastTimer = setTimeout(closeToast, 6000);
+}
+// Don't strand keyboard focus on a button that is about to disappear.
+function leaveToast() {
+  if (document.activeElement !== $("toast-close")) return;
+  const back = beforeToast?.isConnected && !beforeToast.disabled ? beforeToast : $("rescan");
+  back.focus();
+}
+function closeToast() {
+  leaveToast();
+  clearTimeout(toastTimer); $("toast").hidden = true; $("toast-msg").textContent = "";
 }
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "X-Agentleak-Token": token, ...(opts.headers || {}) } });
@@ -333,6 +351,9 @@ async function redact(l, go, cancel) {
   } catch (e) { toast(e.message, true); go.disabled = cancel.disabled = false; go.textContent = "Try again"; }
 }
 
+$("toast-close").onclick = closeToast;
+$("toast-close").onfocus = e => (beforeToast = e.relatedTarget);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("toast").hidden) closeToast(); });
 $("rescan").onclick = () => load(true);
 $("q").oninput = render;
 $("agent").onchange = render;
