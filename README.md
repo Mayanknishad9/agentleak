@@ -145,7 +145,7 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 | Gemini CLI | `~/.gemini/tmp` |
 | Grok CLI | `~/.grok/sessions`, `~/.grok/logs` |
 | Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
-| Cline / Roo | `~/.cline/data/tasks`, and the `tasks` folders in VS Code's `globalStorage` for `saoudrizwan.claude-dev` and `rooveterinaryinc.roo-cline` |
+| Cline / Roo | `~/.cline/data/sessions`, `~/.cline/data/tasks`, and the `tasks` folders in VS Code's `globalStorage` for `saoudrizwan.claude-dev` and `rooveterinaryinc.roo-cline` |
 | Continue | `~/.continue/sessions`, `logs`, `dev_data`, `input_history.json` |
 | opencode | `~/.local/share/opencode/storage`, and the chat database (`opencode*.db`) |
 | Aider | `~/.aider.chat.history.md` |

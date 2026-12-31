@@ -276,22 +276,25 @@ func TestSourcesClineVSCodeTasks(t *testing.T) {
 
 	clineLog := writeLog(t, filepath.Join(appData, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks", "t1", "ui_messages.json"), "stub")
 	rooLog := writeLog(t, filepath.Join(appData, "Code", "User", "globalStorage", "rooveterinaryinc.roo-cline", "tasks", "t2", "ui_messages.json"), "stub")
+	clineSession := writeLog(t, filepath.Join(home, ".cline", "data", "sessions", "s1", "s1.messages.json"), "stub")
 	writeLog(t, filepath.Join(appData, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks", "secrets.json"), "stub")
 
-	var sawCline, sawRoo, sawSecrets bool
+	var sawCline, sawRoo, sawSession, sawSecrets bool
 	for _, f := range Discover(home, nil) {
 		switch f.Path {
 		case clineLog:
 			sawCline = true
 		case rooLog:
 			sawRoo = true
+		case clineSession:
+			sawSession = true
 		}
 		if strings.HasSuffix(f.Path, string(filepath.Separator)+"secrets.json") {
 			sawSecrets = true
 		}
 	}
-	if !sawCline || !sawRoo {
-		t.Errorf("saw Cline=%v, Roo=%v; want both VS Code task logs", sawCline, sawRoo)
+	if !sawCline || !sawRoo || !sawSession {
+		t.Errorf("saw Cline=%v, Roo=%v, session=%v; want all task logs", sawCline, sawRoo, sawSession)
 	}
 	if sawSecrets {
 		t.Errorf("secrets.json in VS Code tasks was not skipped")

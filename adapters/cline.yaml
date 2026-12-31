@@ -2,6 +2,7 @@ id: cline
 name: Cline / Roo
 homepage: https://github.com/cline/cline
 paths:
+  - ~/.cline/data/sessions
   - ~/.cline/data/tasks
   - $APPDATA/Code/User/globalStorage/saoudrizwan.claude-dev/tasks
   - $APPDATA/Code/User/globalStorage/rooveterinaryinc.roo-cline/tasks
