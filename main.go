@@ -42,10 +42,10 @@ const usage = `agentleak finds secrets that AI coding agents saved in their sess
 
 Usage:
   agentleak scan [--json] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
-  agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
+  agentleak fix  [--yes] [--json] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
-  agentleak sources [--wsl]                    list the folders it checks and whether they exist
-  agentleak rules                              list the detection rules
+  agentleak sources [--json] [--wsl]           list the folders it checks and whether they exist
+  agentleak rules [--json]                     list the detection rules
   agentleak hook                               used by the Claude Code plugin
   agentleak version
 
@@ -97,6 +97,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	if msg := jsonGuard(cmd, *asJSON, *yes); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(2)
+	}
+
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fatal(err)
@@ -105,16 +110,13 @@ func main() {
 	case "scan":
 		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles, baseline))
 	case "fix":
-		os.Exit(runFix(home, extra, *wsl, *yes, *force))
+		os.Exit(runFixJSON(home, extra, *wsl, *yes, *force, *asJSON))
 	case "serve":
 		os.Exit(runServe(home, extra, *wsl, *addr, !*noOpen))
 	case "sources":
-		printSources(os.Stdout, home)
-		printWSLSources(os.Stdout, *wsl)
+		runSourcesTo(os.Stdout, os.Stderr, home, *wsl, *asJSON)
 	case "rules":
-		for _, r := range ruleDefs {
-			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
-		}
+		runRulesTo(os.Stdout, *asJSON)
 	case "version", "--version", "-v":
 		info, _ := debug.ReadBuildInfo()
 		fmt.Println("agentleak", resolveVersion(version, info))
@@ -178,6 +180,71 @@ func loadBaseline(path string) (map[string]bool, error) {
 		known[l.Fingerprint] = true
 	}
 	return known, nil
+}
+
+// jsonGuard rejects --json where a prompt or a server would break the JSON:
+// fix needs --yes so it never asks, and serve has no JSON output at all.
+func jsonGuard(cmd string, asJSON, yes bool) string {
+	if !asJSON {
+		return ""
+	}
+	switch cmd {
+	case "fix":
+		if !yes {
+			return "agentleak fix: --json needs --yes, because the confirmation question would break the JSON"
+		}
+	case "serve":
+		return "agentleak serve: --json is not supported"
+	}
+	return ""
+}
+
+func printJSON(w io.Writer, v any) {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.Encode(v)
+}
+
+type ruleJSON struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Severity string `json:"severity"`
+}
+
+func runRulesTo(w io.Writer, asJSON bool) {
+	if asJSON {
+		out := make([]ruleJSON, 0, len(ruleDefs))
+		for _, r := range ruleDefs {
+			out = append(out, ruleJSON{ID: r.ID, Name: r.Name, Severity: r.Severity})
+		}
+		printJSON(w, out)
+		return
+	}
+	for _, r := range ruleDefs {
+		fmt.Fprintf(w, "%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
+	}
+}
+
+type sourceJSON struct {
+	Agent string `json:"agent"`
+	Path  string `json:"path"`
+	Found bool   `json:"found"`
+}
+
+func runSourcesTo(stdout, stderr io.Writer, home string, wsl, asJSON bool) {
+	if asJSON {
+		list := Sources(home)
+		out := make([]sourceJSON, 0, len(list))
+		for _, s := range list {
+			out = append(out, sourceJSON{Agent: s.Agent, Path: shortPath(home, s.Path), Found: s.Found})
+		}
+		printJSON(stdout, out)
+		// Standard output holds only JSON, so WSL notes go to standard error.
+		printWSLSources(stderr, wsl)
+		return
+	}
+	printSources(stdout, home)
+	printWSLSources(stdout, wsl)
 }
 
 func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
@@ -298,21 +365,70 @@ What to do:
 }
 
 func runFix(home string, extra []string, wsl, yes, force bool) int {
-	return runFixTo(home, extra, wsl, yes, force, os.Stdin, os.Stdout, os.Stderr)
+	return runFixJSON(home, extra, wsl, yes, force, false)
+}
+
+func runFixJSON(home string, extra []string, wsl, yes, force, asJSON bool) int {
+	return runFixToJSON(home, extra, wsl, yes, force, asJSON, os.Stdin, os.Stdout, os.Stderr)
 }
 
 func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runFixToJSON(home, extra, wsl, yes, force, false, stdin, stdout, stderr)
+}
+
+// fixFileIssue is one file fix could not redact, with the reason. It never
+// holds a secret value.
+type fixFileIssue struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// fixResult is the `fix --yes --json` document. The lists are always
+// present, [] when empty, and sorted by path.
+type fixResult struct {
+	Redacted    int            `json:"redacted"`
+	Skipped     []fixFileIssue `json:"skipped"`
+	Failed      []fixFileIssue `json:"failed"`
+	NotRedacted []fixFileIssue `json:"not_redacted"`
+}
+
+func newFixResult() *fixResult {
+	return &fixResult{Skipped: []fixFileIssue{}, Failed: []fixFileIssue{}, NotRedacted: []fixFileIssue{}}
+}
+
+func runFixToJSON(home string, extra []string, wsl, yes, force, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	if msg := jsonGuard("fix", asJSON, yes); msg != "" {
+		fmt.Fprintln(stderr, msg)
+		return 2
+	}
+	result := newFixResult()
+	// finish emits the JSON document in JSON mode; the exit status is the
+	// same either way.
+	finish := func(code int) int {
+		if asJSON {
+			printJSON(stdout, result)
+		}
+		return code
+	}
 	r := scanAll(home, extra, wsl)
 	leaks, readErrs := r.Leaks, r.ReadErrs
 	printReadErrors(stderr, home, readErrs)
-	printNotes(stdout, r.Notes)
+	if asJSON {
+		printNotes(stderr, r.Notes)
+	} else {
+		printNotes(stdout, r.Notes)
+	}
 	if len(leaks) == 0 {
 		if len(readErrs) > 0 {
-			fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
-			return 2
+			if !asJSON {
+				fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
+			}
+			return finish(2)
 		}
-		fmt.Fprintln(stdout, "✓ Nothing to redact.")
-		return 0
+		if !asJSON {
+			fmt.Fprintln(stdout, "✓ Nothing to redact.")
+		}
+		return finish(0)
 	}
 	targets, kept := map[string]bool{}, map[string]error{}
 	for _, l := range leaks {
@@ -324,14 +440,25 @@ func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader
 			targets[f] = true
 		}
 	}
-	for f, err := range kept {
-		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), err)
+	keptList := make([]string, 0, len(kept))
+	for f := range kept {
+		keptList = append(keptList, f)
+	}
+	sort.Strings(keptList)
+	for _, f := range keptList {
+		if asJSON {
+			result.NotRedacted = append(result.NotRedacted, fixFileIssue{Path: shortPath(home, f), Reason: kept[f].Error()})
+		} else {
+			fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), kept[f])
+		}
 	}
 	if len(targets) == 0 {
-		return 1
+		return finish(1)
 	}
-	fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
-	fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
+	if !asJSON {
+		fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
+		fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
+	}
 	if !yes {
 		fmt.Fprint(stdout, "Redact now? [y/N] ")
 		var ans string
@@ -354,36 +481,50 @@ func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader
 	total, skipped, failed := 0, 0, 0
 	for _, f := range list {
 		if !force && recentlyWritten(f, now) {
-			fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
+			if asJSON {
+				result.Skipped = append(result.Skipped, fixFileIssue{Path: shortPath(home, f), Reason: "written in the last 2 minutes"})
+			} else {
+				fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
+			}
 			skipped++
 			continue
 		}
 		n, err := RedactFile(f)
 		if err != nil {
-			fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			if asJSON {
+				// Keep paths as ~/... in reasons too, as scan --json does.
+				reason := strings.ReplaceAll(err.Error(), f, shortPath(home, f))
+				reason = strings.ReplaceAll(reason, home, "~")
+				result.Failed = append(result.Failed, fixFileIssue{Path: shortPath(home, f), Reason: reason})
+			} else {
+				fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			}
 			failed++
 			continue
 		}
 		total += n
 	}
-	fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
-	if skipped > 0 {
-		fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+	result.Redacted = total
+	if !asJSON {
+		fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
+		if skipped > 0 {
+			fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+		}
+		if len(readErrs) > 0 {
+			fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
+		}
+		fmt.Fprintln(stdout)
 	}
-	if len(readErrs) > 0 {
-		fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
-	}
-	fmt.Fprintln(stdout)
 	if failed > 0 {
-		return 2
+		return finish(2)
 	}
 	if skipped+len(kept) > 0 {
-		return 1 // secrets are still on disk
+		return finish(1) // secrets are still on disk
 	}
 	if len(readErrs) > 0 {
-		return 2
+		return finish(2)
 	}
-	return 0
+	return finish(0)
 }
 
 // agentsOf names the agents whose folders exist, with their file counts.

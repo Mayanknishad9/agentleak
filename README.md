@@ -122,9 +122,12 @@ Rotate them, then close the session and run "agentleak fix".
 | `agentleak scan --all-files` | Show every file path where each secret was found in the text report. |
 | `agentleak scan --baseline report.json` | Reports only the secrets that an earlier `scan --json` report doesn't list. See [Only new secrets](#only-new-secrets). |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
-| `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
+| `agentleak fix --yes --json` | Redacts and prints one JSON object: `redacted` count plus `skipped`, `failed` and `not_redacted` lists of `{path, reason}` (paths as `~/...`, lists `[]` when empty). `fix --json` without `--yes` stops with exit status 2. |
+| `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. `serve --json` stops with exit status 2. |
 | `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CONTINUE_GLOBAL_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`, `GROK_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_STATE_HOME`, and marks each as `found` or `not found`. |
+| `agentleak sources --json` | The checked paths as a JSON array of `{agent, path, found}`, with paths under the home folder shown as `~/...`. |
 | `agentleak rules` | Lists the detection rules and their severity. |
+| `agentleak rules --json` | The detection rules as a JSON array of `{id, name, severity}`. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
 
