@@ -119,10 +119,11 @@ Rotate them, then close the session and run "agentleak fix".
 |---|---|
 | `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak scan --all-files` | Show every file path where each secret was found in the text report. |
 | `agentleak scan --baseline report.json` | Reports only the secrets that an earlier `scan --json` report doesn't list. See [Only new secrets](#only-new-secrets). |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
-| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GROK_HOME` or `XDG_DATA_HOME`, and marks each as `found` or `not found`. |
+| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CONTINUE_GLOBAL_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`, `GROK_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_STATE_HOME`, and marks each as `found` or `not found`. |
 | `agentleak rules` | Lists the detection rules and their severity. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
@@ -166,7 +167,7 @@ agentleak scan --baseline report.json      # exit code 1 only for new secrets
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`, `secrets.yaml`) are skipped: the agent needs them to run.
 
-**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, RubyGems, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Notion integration tokens, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, RubyGems, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Notion integration tokens, Airtable  personal  access  tokens,  Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
 **Line wraps.** `scan` also finds a fixed-prefix token split by one line wrap: a real LF or CRLF between two lines, or a JSON-escaped `\n` inside one line. A token that already matches is not joined to the next word. A wrapped token is redacted as one span, and a JSON line stays valid. Removing a real newline inside a token reduces the physical line count by one.
 

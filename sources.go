@@ -34,23 +34,35 @@ func (e ReadError) reason() string {
 // skipNames are login files skipped for every adapter.
 var skipNames = map[string]bool{"auth.json": true, ".credentials.json": true, "credentials.json": true}
 
-// movedBy names the variable that moves an agent's whole folder. XDG_DATA_HOME
-// replaces ~/.local/share rather than the agent's folder inside it, so the rest
-// of the path is kept.
-var movedBy = map[string]string{
-	"~/.claude/":      "CLAUDE_CONFIG_DIR",
-	"~/.codex/":       "CODEX_HOME",
-	"~/.copilot/":     "COPILOT_HOME",
-	"~/.grok/":        "GROK_HOME",
-	"~/.local/share/": "XDG_DATA_HOME",
+// movedRoot maps an adapter path prefix to an environment variable that relocates
+// that root (optionally nested under subdir, e.g. GEMINI_CLI_HOME holding .gemini).
+type movedRoot struct {
+	prefix string
+	env    string
+	subdir string
+}
+
+// movedBy names the variables that move an agent's folder. XDG_* variables
+// replace ~/.config, ~/.local/share, or ~/.local/state rather than the agent's
+// folder inside them, so the rest of the path is kept.
+var movedBy = []movedRoot{
+	{prefix: "~/.claude/", env: "CLAUDE_CONFIG_DIR"},
+	{prefix: "~/.codex/", env: "CODEX_HOME"},
+	{prefix: "~/.config/", env: "XDG_CONFIG_HOME"},
+	{prefix: "~/.continue/", env: "CONTINUE_GLOBAL_DIR"},
+	{prefix: "~/.copilot/", env: "COPILOT_HOME"},
+	{prefix: "~/.gemini/", env: "GEMINI_CLI_HOME", subdir: ".gemini"},
+	{prefix: "~/.grok/", env: "GROK_HOME"},
+	{prefix: "~/.local/share/", env: "XDG_DATA_HOME"},
+	{prefix: "~/.local/state/", env: "XDG_STATE_HOME"},
 }
 
 // expandPaths is expandPath plus the same path in the agent's moved folder.
 func expandPaths(home, raw string) []string {
 	out := []string{expandPath(home, raw)}
-	for prefix, env := range movedBy {
-		if dir := os.Getenv(env); dir != "" && strings.HasPrefix(raw, prefix) {
-			out = append(out, filepath.Join(dir, filepath.FromSlash(raw[len(prefix):])))
+	for _, m := range movedBy {
+		if dir := os.Getenv(m.env); dir != "" && strings.HasPrefix(raw, m.prefix) {
+			out = append(out, filepath.Join(dir, m.subdir, filepath.FromSlash(raw[len(m.prefix):])))
 		}
 	}
 	return out

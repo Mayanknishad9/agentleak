@@ -41,7 +41,7 @@ func resolveVersion(current string, info *debug.BuildInfo) string {
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak scan [--json] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
   agentleak sources [--wsl]                    list the folders it checks and whether they exist
@@ -74,6 +74,7 @@ func main() {
 	}
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
 	asJSON := fl.Bool("json", false, "print JSON")
+	allFiles := fl.Bool("all-files", false, "list every file in the scan report")
 	yes := fl.Bool("yes", false, "redact without asking")
 	force := fl.Bool("force", false, "also rewrite files written in the last 2 minutes")
 	addr := fl.String("addr", "127.0.0.1:7777", "dashboard address (loopback only)")
@@ -102,7 +103,7 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *wsl, *asJSON, baseline))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles, baseline))
 	case "fix":
 		os.Exit(runFix(home, extra, *wsl, *yes, *force))
 	case "serve":
@@ -139,8 +140,8 @@ func leftoverError(cmd string, rest []string) string {
 	return ""
 }
 
-func runScan(home string, extra []string, wsl, asJSON bool, baseline *string) int {
-	return runScanTo(home, extra, wsl, asJSON, baseline, os.Stdout, os.Stderr)
+func runScan(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string) int {
+	return runScanTo(home, extra, wsl, asJSON, allFiles, baseline, os.Stdout, os.Stderr)
 }
 
 // loadBaseline returns the fingerprints in a "scan --json" report. Anything but
@@ -179,7 +180,7 @@ func loadBaseline(path string) (map[string]bool, error) {
 	return known, nil
 }
 
-func runScanTo(home string, extra []string, wsl, asJSON bool, baseline *string, stdout, stderr io.Writer) int {
+func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
 	start := time.Now()
 	var known map[string]bool
 	if baseline != nil {
@@ -209,7 +210,7 @@ func runScanTo(home string, extra []string, wsl, asJSON bool, baseline *string, 
 		enc.Encode(leaks)
 		printNotes(stderr, r.Notes)
 	} else {
-		printReportTo(stdout, home, r, time.Since(start))
+		printReportTo(stdout, home, r, time.Since(start), allFiles)
 	}
 	if len(leaks) > 0 {
 		return 1
@@ -240,7 +241,7 @@ func printNotes(w io.Writer, notes []string) {
 	}
 }
 
-func printReportTo(w io.Writer, home string, r *Report, took time.Duration) {
+func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allFiles bool) {
 	leaks, unread := r.Leaks, len(r.ReadErrs)
 	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", r.Scanned, human(r.Size), took.Round(100*time.Millisecond), agentsOf(r.Files))
 	kind, none := "", "known "
@@ -261,15 +262,21 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration) {
 	for _, l := range leaks {
 		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
-		// The first file, and the first in every other WSL distribution.
+		// By default, show the first file and the first in each WSL distribution.
 		shown := map[string]bool{}
+		hidden := 0
 		for i, f := range l.Files {
 			distro, _ := splitWSLPath(f)
-			if i == 0 || distro != "" && !shown[distro] {
+			if allFiles || i == 0 || distro != "" && !shown[distro] {
 				fmt.Fprintf(w, "  %-28s %s\n", "", shortPath(home, f))
+			} else {
+				hidden++
 			}
 			shown[distro] = true
 			inWSL = inWSL || distro != ""
+		}
+		if hidden > 0 {
+			fmt.Fprintf(w, "  %-28s ... and %d more (--all-files lists them)\n", "", hidden)
 		}
 	}
 	if unread > 0 {

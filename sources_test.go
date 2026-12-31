@@ -175,3 +175,96 @@ func TestSourcesFollowsXDGDataHome(t *testing.T) {
 		t.Errorf("missing XDG_DATA_HOME log %s", store)
 	}
 }
+
+func TestSourcesFollowsXDGConfigHome(t *testing.T) {
+	home := t.TempDir()
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+
+	gooseHistory := writeLog(t, filepath.Join(configHome, "goose", "history.txt"), "stub")
+	cursorDB := writeLog(t, filepath.Join(configHome, "Cursor", "User", "globalStorage", "state.vscdb"), "stub")
+
+	var sawGoose, sawCursor bool
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "Goose" && f.Path == gooseHistory {
+			sawGoose = true
+		}
+		if f.Agent == "Cursor" && f.Path == cursorDB {
+			sawCursor = true
+		}
+	}
+	if !sawGoose {
+		t.Errorf("missing XDG_CONFIG_HOME Goose log %s", gooseHistory)
+	}
+	if !sawCursor {
+		t.Errorf("missing XDG_CONFIG_HOME Cursor db %s", cursorDB)
+	}
+}
+
+func TestSourcesFollowsXDGStateHome(t *testing.T) {
+	home := t.TempDir()
+	stateHome := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateHome)
+
+	gooseLog := writeLog(t, filepath.Join(stateHome, "goose", "logs", "server.log"), "stub")
+
+	var sawGoose bool
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "Goose" && f.Path == gooseLog {
+			sawGoose = true
+		}
+	}
+	if !sawGoose {
+		t.Errorf("missing XDG_STATE_HOME Goose log %s", gooseLog)
+	}
+}
+
+func TestSourcesFollowsContinueGlobalDir(t *testing.T) {
+	home := t.TempDir()
+	continueDir := t.TempDir()
+	t.Setenv("CONTINUE_GLOBAL_DIR", continueDir)
+
+	session := writeLog(t, filepath.Join(continueDir, "sessions", "session.json"), "stub")
+	writeLog(t, filepath.Join(continueDir, "auth.json"), "stub")
+
+	var sawSession, sawLogin bool
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "Continue" && f.Path == session {
+			sawSession = true
+		}
+		if strings.HasSuffix(f.Path, string(filepath.Separator)+"auth.json") {
+			sawLogin = true
+		}
+	}
+	if !sawSession {
+		t.Errorf("missing CONTINUE_GLOBAL_DIR session %s", session)
+	}
+	if sawLogin {
+		t.Errorf("login file in CONTINUE_GLOBAL_DIR was not skipped")
+	}
+}
+
+func TestSourcesFollowsGeminiCLIHome(t *testing.T) {
+	home := t.TempDir()
+	geminiHome := t.TempDir()
+	t.Setenv("GEMINI_CLI_HOME", geminiHome)
+
+	logFile := writeLog(t, filepath.Join(geminiHome, ".gemini", "tmp", "session.json"), "stub")
+	writeLog(t, filepath.Join(geminiHome, ".gemini", "oauth_creds.json"), "stub")
+
+	var sawLog, sawCreds bool
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "Gemini CLI" && f.Path == logFile {
+			sawLog = true
+		}
+		if strings.HasSuffix(f.Path, "oauth_creds.json") {
+			sawCreds = true
+		}
+	}
+	if !sawLog {
+		t.Errorf("missing GEMINI_CLI_HOME log %s", logFile)
+	}
+	if sawCreds {
+		t.Errorf("oauth_creds.json in GEMINI_CLI_HOME was not skipped")
+	}
+}
