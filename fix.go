@@ -96,6 +96,10 @@ func RedactFile(path string) (int, error) {
 		return 0, err
 	}
 	os.Chmod(tmp.Name(), info.Mode().Perm())
+	if err := keepOwner(tmp.Name(), info); err != nil {
+		os.Remove(tmp.Name()) // the original is still untouched
+		return 0, fmt.Errorf("keep owner of %s: %w", path, err)
+	}
 	os.Chtimes(tmp.Name(), time.Time{}, info.ModTime()) // agents clean up old sessions by age
 	if err := replaceUnchanged(tmp.Name(), path, info); err != nil {
 		os.Remove(tmp.Name())
