@@ -119,9 +119,10 @@ Rotate them, then close the session and run "agentleak fix".
 |---|---|
 | `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak scan --all-files` | Show every file path where each secret was found in the text report. |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
 | `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
-| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GROK_HOME` or `XDG_DATA_HOME`, and marks each as `found` or `not found`. |
+| `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CONTINUE_GLOBAL_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`, `GROK_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_STATE_HOME`, and marks each as `found` or `not found`. |
 | `agentleak rules` | Lists the detection rules and their severity. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
@@ -152,9 +153,11 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`, `secrets.yaml`) are skipped: the agent needs them to run.
 
-**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Notion integration tokens, Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, RubyGems, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Notion integration tokens, Airtable  personal  access  tokens,  Telegram and Discord bot tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and AMQP URLs, including forms such as `rediss://` and `postgresql+psycopg2://`.
 
 **Line wraps.** `scan` also finds a fixed-prefix token split by one line wrap: a real LF or CRLF between two lines, or a JSON-escaped `\n` inside one line. A token that already matches is not joined to the next word. A wrapped token is redacted as one span, and a JSON line stays valid. Removing a real newline inside a token reduces the physical line count by one.
+
+**Encoded secrets.** `scan` also finds a secret inside a base64 string: text that a fixed-prefix token rule matches after decoding, such as `kubectl get secret -o yaml` output or a Basic auth header. Both the standard alphabet (`+`, `/`) and the URL-safe alphabet (`-`, `_`) work, with or without padding. Decoding stops after one level. A candidate up to 64 KiB (65536 bytes) is read; a longer one is skipped whole, so a fragment of it is never reported. The report names the decoded rule and masks its value like any other finding. `fix` replaces the whole encoded string with `[REDACTED:<rule>]`, so a JSON line stays valid. `scan`, `fix` and the Claude Code plugin all use this.
 
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
@@ -184,7 +187,9 @@ On Windows, agentleak also checks the agents' folders in your WSL distributions,
 
 - Detection is pattern-based. It finds known key formats and passwords in connection URLs, not every possible secret. Generic `password=hunter2` lines are not flagged, to keep false alarms low.
 - Wrapped-token detection applies only to fixed-prefix token rules. It handles one newline separator, and only for records or adjacent pairs up to 64 KiB; larger records still get ordinary detection. A `\n` sequence is treated as an escaped newline even in plain text, not only inside JSON strings.
-- Chat databases are scanned line by line, so they do not get wrapped-token detection. Secrets inside base64 strings are not detected.
+- Chat databases are scanned line by line, so they do not get wrapped-token detection. Base64 strings inside them are read.
+- Encoded secrets: only fixed-prefix token rules are applied after decoding. Nested base64 is not decoded, and a base64 string split across lines is not joined. A string that mixes the two alphabets is rejected. One secret is reported per encoded string, but the whole string is redacted. A string over 64 KiB is skipped.
+- An `=` that cannot pad a run ends the candidate, so a valid encoding followed by an extra `=` is skipped; `KEY=<value>` assignments are still read. The plugin reports a decodable prefix that is already complete at the end of the log, then reports the full token when the rest arrives.
 - If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
 - Claude Code's `file-history` and Grok CLI's `rewind_points.jsonl` are scanned but not redacted: `/rewind` restores your files from them, so a redacted copy would overwrite the real file.
 - Grok CLI's search database (`sessions/session_search.sqlite`) is not scanned.

@@ -133,7 +133,7 @@ func fakeWSL(t *testing.T, distros ...wslDistro) map[string]string {
 
 func reportText(home string, r *Report) string {
 	var buf bytes.Buffer
-	printReportTo(&buf, home, r, 0)
+	printReportTo(&buf, home, r, 0, false)
 	return buf.String()
 }
 
@@ -168,7 +168,7 @@ func TestScanWSLLimit(t *testing.T) {
 	wslLimit = 0
 	home := t.TempDir()
 	var out, errOut bytes.Buffer
-	if code := runScanTo(home, nil, false, false, &out, &errOut); code != 2 {
+	if code := runScanTo(home, nil, false, false, false, &out, &errOut); code != 2 {
 		t.Errorf("scan exit = %d, want 2", code)
 	}
 	if !strings.Contains(out.String(), "The scan is incomplete") || strings.Contains(out.String(), "No secrets found") {
@@ -228,7 +228,8 @@ func TestReportNamesDistribution(t *testing.T) {
 		`\\wsl.localhost\Debian\home\ana\.claude\second.jsonl`,
 	}}
 	out := reportText(t.TempDir(), &Report{Leaks: []*Leak{l}})
-	if !strings.Contains(out, "Debian:~/.claude/history.jsonl") || strings.Contains(out, "second") || !strings.Contains(out, "inside the distribution") {
+	if !strings.Contains(out, "Debian:~/.claude/history.jsonl") || strings.Contains(out, "second") ||
+		!strings.Contains(out, "... and 1 more (--all-files lists them)") || !strings.Contains(out, "inside the distribution") {
 		t.Errorf("report:\n%s", out)
 	}
 }

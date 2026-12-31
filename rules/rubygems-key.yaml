@@ -1,0 +1,20 @@
+id: rubygems-key
+name: RubyGems API key
+severity: high
+description: A RubyGems API key, which can publish gems.
+keywords: ['rubygems_']
+token: true
+pattern: 'rubygems_[0-9a-f]{48}\b'
+examples:
+  match:
+    - text: 'GEM_HOST_API_KEY=rubygems${}_${rep:a1b2c3d4:6}'
+      secret: 'rubygems${}_${rep:a1b2c3d4:6}'
+    - text: 'Authorization: rubygems${}_${rep:0123456789abcdef:3}'
+      secret: 'rubygems${}_${rep:0123456789abcdef:3}'
+  ignore:
+    - 'GEM_HOST_API_KEY=rubygems_your_api_key_here'
+    - 'GEM_HOST_API_KEY=rubygems_<api-key>'
+    - 'GEM_HOST_API_KEY=rubygems${}_${rep:a1b2c3d4:5}'
+    - 'GEM_HOST_API_KEY=rubygems${}_${rep:a1b2c3d4:6}0'
+    - 'GEM_HOST_API_KEY=rubygems${}_${rep:g1b2c3d4:6}'
+    - 'prefixrubygems${}_${rep:a1b2c3d4:6}'
