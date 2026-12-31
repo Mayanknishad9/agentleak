@@ -158,6 +158,7 @@ agentleak scan --baseline report.json      # exit code 1 only for new secrets
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
 | Copilot Chat (VS Code, Insiders) | `chatSessions` in each `workspaceStorage` folder, and `globalStorage/emptyWindowChatSessions` |
 | Gemini CLI | `~/.gemini/tmp` |
+| Qwen Code | `~/.qwen/projects`, `~/.qwen/tmp`, `~/.qwen/debug` |
 | Grok CLI | `~/.grok/sessions`, `~/.grok/logs` |
 | Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
 | Cline / Roo | `~/.cline/data/sessions`, `~/.cline/data/tasks`, and the `tasks` folders in VS Code's `globalStorage` for `saoudrizwan.claude-dev` and `rooveterinaryinc.roo-cline` |
