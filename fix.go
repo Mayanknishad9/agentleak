@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,15 @@ func reportOnly(path string) error {
 // renames it over the original only after a complete, flushed write, so an
 // interrupted run never leaves a half-written transcript.
 func RedactFile(path string) (int, error) {
+	return RedactFileContext(context.Background(), path)
+}
+
+// RedactFileContext rewrites path unless ctx is cancelled before the atomic
+// replacement. Any temporary output is removed on cancellation.
+func RedactFileContext(ctx context.Context, path string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if err := reportOnly(path); err != nil {
 		return 0, err
 	}
@@ -74,7 +84,7 @@ func RedactFile(path string) (int, error) {
 	if err != nil {
 		return fail(err)
 	}
-	n, err := redactRecords(r.Reader, out)
+	n, err := redactRecordsContext(ctx, r.Reader, out)
 	if err != nil {
 		return fail(err)
 	}
@@ -90,6 +100,9 @@ func RedactFile(path string) (int, error) {
 	if err := tmp.Sync(); err != nil {
 		return fail(err)
 	}
+	if err := ctx.Err(); err != nil {
+		return fail(err)
+	}
 	in.Close()
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmp.Name())
@@ -97,6 +110,10 @@ func RedactFile(path string) (int, error) {
 	}
 	os.Chmod(tmp.Name(), info.Mode().Perm())
 	os.Chtimes(tmp.Name(), time.Time{}, info.ModTime()) // agents clean up old sessions by age
+	if err := ctx.Err(); err != nil {
+		os.Remove(tmp.Name())
+		return 0, err
+	}
 	if err := replaceUnchanged(tmp.Name(), path, info); err != nil {
 		os.Remove(tmp.Name())
 		return 0, fmt.Errorf("replace %s: %w", path, err)
@@ -109,6 +126,10 @@ func RedactFile(path string) (int, error) {
 // replacement span. cursor is how many bytes of the pending record an earlier
 // replacement across the previous boundary already covered.
 func redactRecords(r *bufio.Reader, w io.Writer) (int, error) {
+	return redactRecordsContext(context.Background(), r, w)
+}
+
+func redactRecordsContext(ctx context.Context, r *bufio.Reader, w io.Writer) (int, error) {
 	var (
 		pending    []byte
 		own, ord   []Finding
@@ -142,7 +163,13 @@ func redactRecords(r *bufio.Reader, w io.Writer) (int, error) {
 		return skip, nil
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		line, rerr := readRecord(r)
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		lineOwn, lineOrd := recordFindings(line)
 		if !hasPending {
 			pending, own, ord, cursor, hasPending = line, lineOwn, lineOrd, 0, true

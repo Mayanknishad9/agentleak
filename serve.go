@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
@@ -11,9 +12,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -65,7 +69,16 @@ func runServe(home string, extra []string, wsl bool, addr string, open bool) int
 	if open {
 		openBrowser(url)
 	}
-	if err := http.Serve(ln, s.routes()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	httpServer := &http.Server{Handler: s.routes()}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
+	if err := httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
 		fatal(err)
 	}
 	return 0
@@ -192,7 +205,7 @@ func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
 			out.Skipped = append(out.Skipped, shortPath(s.home, f))
 			continue
 		}
-		n, err := RedactFile(f)
+		n, err := RedactFileContext(r.Context(), f)
 		if err != nil {
 			out.Failed = append(out.Failed, shortPath(s.home, f)+": "+err.Error())
 			continue

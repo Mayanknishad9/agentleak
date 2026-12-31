@@ -5,14 +5,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"runtime/debug"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -225,10 +228,16 @@ What to do:
 }
 
 func runFix(home string, extra []string, wsl, yes, force bool) int {
-	return runFixTo(home, extra, wsl, yes, force, os.Stdin, os.Stdout, os.Stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runFixContext(ctx, home, extra, wsl, yes, force, os.Stdin, os.Stdout, os.Stderr)
 }
 
 func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runFixContext(context.Background(), home, extra, wsl, yes, force, stdin, stdout, stderr)
+}
+
+func runFixContext(ctx context.Context, home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	r := scanAll(home, extra, wsl)
 	leaks, readErrs := r.Leaks, r.ReadErrs
 	printReadErrors(stderr, home, readErrs)
@@ -280,18 +289,28 @@ func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader
 	sort.Strings(list)
 	total, skipped, failed := 0, 0, 0
 	for _, f := range list {
+		if ctx.Err() != nil {
+			break
+		}
 		if !force && recentlyWritten(f, now) {
 			fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
 			skipped++
 			continue
 		}
-		n, err := RedactFile(f)
+		n, err := RedactFileContext(ctx, f)
 		if err != nil {
+			if ctx.Err() != nil {
+				break
+			}
 			fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
 			failed++
 			continue
 		}
 		total += n
+	}
+	if ctx.Err() != nil {
+		fmt.Fprintf(stdout, "Stopped after redacting %d occurrence(s).", total)
+		return 2
 	}
 	fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
 	if skipped > 0 {
