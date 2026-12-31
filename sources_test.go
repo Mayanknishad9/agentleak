@@ -268,3 +268,32 @@ func TestSourcesFollowsGeminiCLIHome(t *testing.T) {
 		t.Errorf("oauth_creds.json in GEMINI_CLI_HOME was not skipped")
 	}
 }
+
+func TestSourcesClineVSCodeTasks(t *testing.T) {
+	home := t.TempDir()
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+
+	clineLog := writeLog(t, filepath.Join(appData, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks", "t1", "ui_messages.json"), "stub")
+	rooLog := writeLog(t, filepath.Join(appData, "Code", "User", "globalStorage", "rooveterinaryinc.roo-cline", "tasks", "t2", "ui_messages.json"), "stub")
+	writeLog(t, filepath.Join(appData, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks", "secrets.json"), "stub")
+
+	var sawCline, sawRoo, sawSecrets bool
+	for _, f := range Discover(home, nil) {
+		switch f.Path {
+		case clineLog:
+			sawCline = true
+		case rooLog:
+			sawRoo = true
+		}
+		if strings.HasSuffix(f.Path, string(filepath.Separator)+"secrets.json") {
+			sawSecrets = true
+		}
+	}
+	if !sawCline || !sawRoo {
+		t.Errorf("saw Cline=%v, Roo=%v; want both VS Code task logs", sawCline, sawRoo)
+	}
+	if sawSecrets {
+		t.Errorf("secrets.json in VS Code tasks was not skipped")
+	}
+}
