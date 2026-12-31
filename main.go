@@ -187,15 +187,15 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allF
 	fmt.Fprintf(w, "✗ %d secret(s) found in agent session logs\n\n", len(leaks))
 	inWSL := false
 	for _, l := range leaks {
-		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
-			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
+		fmt.Fprintf(w, "  %-8s  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
+			l.Severity, l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
 		// By default, show the first file and the first in each WSL distribution.
 		shown := map[string]bool{}
 		hidden := 0
 		for i, f := range l.Files {
 			distro, _ := splitWSLPath(f)
 			if allFiles || i == 0 || distro != "" && !shown[distro] {
-				fmt.Fprintf(w, "  %-28s %s\n", "", shortPath(home, f))
+				fmt.Fprintf(w, "  %-8s  %-28s %s\n", "", "", shortPath(home, f))
 			} else {
 				hidden++
 			}
@@ -203,7 +203,7 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allF
 			inWSL = inWSL || distro != ""
 		}
 		if hidden > 0 {
-			fmt.Fprintf(w, "  %-28s ... and %d more (--all-files lists them)\n", "", hidden)
+			fmt.Fprintf(w, "  %-8s  %-28s ... and %d more (--all-files lists them)\n", "", "", hidden)
 		}
 	}
 	if unread > 0 {

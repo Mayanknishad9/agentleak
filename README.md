@@ -66,14 +66,14 @@ Claude Code (14), Codex (14), Copilot CLI (14), Gemini CLI (14)
 
 ✗ 7 secret(s) found in agent session logs
 
-  Stripe live key              sk_liv…51Hx            1× in 1 file(s)  Codex  last 2026-12-16
-                               ~/.codex/sessions/2026/12/session-02.jsonl
-  AWS access key ID            AKIAQW…DFGH            1× in 1 file(s)  Codex  last 2026-12-05
-                               ~/.codex/sessions/2026/12/session-00.jsonl
-  GitHub token                 ghp_Q7…Q7r9            3× in 3 file(s)  Claude Code, Codex  last 2026-12-10
-                               ~/.claude/projects/-home-dev-shop/session-00.jsonl
-  Database URL with password   Pg… (10 chars)         1× in 1 file(s)  Claude Code  last 2026-11-08
-                               ~/.claude/projects/-home-dev-shop/session-01.jsonl
+  critical  Stripe live key              sk_liv…51Hx            1× in 1 file(s)  Codex  last 2026-12-16
+                                         ~/.codex/sessions/2026/12/session-02.jsonl
+  critical  AWS access key ID            AKIAQW…DFGH            1× in 1 file(s)  Codex  last 2026-12-05
+                                         ~/.codex/sessions/2026/12/session-00.jsonl
+  high      GitHub token                 ghp_Q7…Q7r9            3× in 3 file(s)  Claude Code, Codex  last 2026-12-10
+                                         ~/.claude/projects/-home-dev-shop/session-00.jsonl
+  high      Database URL with password   Pg… (10 chars)         1× in 1 file(s)  Claude Code  last 2026-11-08
+                                         ~/.claude/projects/-home-dev-shop/session-01.jsonl
   ...
 
 What to do:
