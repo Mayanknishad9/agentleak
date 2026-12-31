@@ -70,6 +70,63 @@ func TestGrokRewindSnapshotIsReportedNotRedacted(t *testing.T) {
 	}
 }
 
+func TestVSCodeChatIsReportedNotRedacted(t *testing.T) {
+	home := t.TempDir()
+	appData := filepath.Join(home, "AppData", "Roaming")
+	t.Setenv("APPDATA", appData)
+	flat := `{"version":3,"requests":[{"message":{"text":"TOKEN=` + fakeToken() + `"}}]}`
+	log := `{"kind":0,"v":{"version":3,"requests":[]}}` + "\n" +
+		`{"kind":2,"k":["requests"],"v":[{"message":{"text":"TOKEN=` + fakeToken() + `"}}]}` + "\n"
+
+	want := map[string]string{}
+	for _, root := range []string{appData, filepath.Join(home, "Library", "Application Support"), filepath.Join(home, ".config")} {
+		for _, app := range []string{"Code", "Code - Insiders"} {
+			user := filepath.Join(root, app, "User")
+			for _, dir := range []string{
+				filepath.Join(user, "workspaceStorage", "0a1b2c", "chatSessions"),
+				filepath.Join(user, "globalStorage", "emptyWindowChatSessions"),
+			} {
+				want[writeLog(t, filepath.Join(dir, "old.json"), flat)] = flat
+				want[writeLog(t, filepath.Join(dir, "new.jsonl"), log)] = log
+			}
+			// VS Code keeps its sign-in entries here.
+			writeLog(t, filepath.Join(user, "globalStorage", "state.vscdb"), fakeToken())
+		}
+	}
+
+	leaks, _, _ := Scan(Discover(home, nil))
+	found := map[string]bool{}
+	for _, l := range leaks {
+		for _, f := range l.Files {
+			found[f] = true
+			if _, ok := want[f]; !ok {
+				t.Errorf("scanned %s, which is not a chat", f)
+			}
+		}
+	}
+	for f := range want {
+		if !found[f] {
+			t.Errorf("no leak found in %s", f)
+		}
+		if n, err := RedactFile(f); n != 0 || !errors.Is(err, errVSCodeChat) {
+			t.Errorf("RedactFile(%s) = %d, %v; want 0, errVSCodeChat", f, n, err)
+		}
+	}
+	if code := runFix(home, nil, false, true, true); code != 1 {
+		t.Errorf("fix exit = %d, want 1: the secret is still on disk", code)
+	}
+	for f, before := range want {
+		if after, _ := os.ReadFile(f); string(after) != before {
+			t.Errorf("%s changed", f)
+		}
+	}
+
+	t.Chdir(filepath.Join(home, ".config", "Code", "User", "globalStorage", "emptyWindowChatSessions"))
+	if _, err := RedactFile("new.jsonl"); !errors.Is(err, errVSCodeChat) {
+		t.Errorf("relative path: err = %v, want errVSCodeChat", err)
+	}
+}
+
 func TestFixReportsSkippedFiles(t *testing.T) {
 	home := t.TempDir()
 	writeLog(t, filepath.Join(home, ".claude", "projects", "p", "s.jsonl"), fakeToken())

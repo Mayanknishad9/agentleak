@@ -142,6 +142,7 @@ Exit status: `0` nothing found or everything redacted, `1` secrets are still on 
 | Claude Code | `~/.claude/projects`, `history.jsonl`, `paste-cache`, `file-history`, `shell-snapshots`, `todos`, `debug`, `plans` |
 | Codex | `~/.codex/sessions`, `archived_sessions`, `history.jsonl`, `log`, and the chat database (`thread_history_*.sqlite`) |
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
+| Copilot Chat (VS Code, Insiders) | `chatSessions` in each `workspaceStorage` folder, and `globalStorage/emptyWindowChatSessions` |
 | Gemini CLI | `~/.gemini/tmp` |
 | Grok CLI | `~/.grok/sessions`, `~/.grok/logs` |
 | Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
@@ -192,6 +193,7 @@ On Windows, agentleak also checks the agents' folders in your WSL distributions,
 - An `=` that cannot pad a run ends the candidate, so a valid encoding followed by an extra `=` is skipped; `KEY=<value>` assignments are still read. The plugin reports a decodable prefix that is already complete at the end of the log, then reports the full token when the rest arrives.
 - If the first part of a wrapped key already matches a detection rule, only that part is detected and redacted; the remaining characters may stay in the log.
 - Claude Code's `file-history` and Grok CLI's `rewind_points.jsonl` are scanned but not redacted: `/rewind` restores your files from them, so a redacted copy would overwrite the real file.
+- Copilot Chat sessions in VS Code are scanned but not redacted: VS Code keeps open chats in memory and can write the secret back. `fix` lists them; delete those chats in VS Code and rotate the keys. Copies of the text in VS Code's own databases and in the Copilot extension's `transcripts` are not scanned.
 - Grok CLI's search database (`sessions/session_search.sqlite`) is not scanned.
 - Chat databases (Cursor, Codex, opencode, Goose) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - UTF-16 files without a byte order mark are taken for binary files and skipped.

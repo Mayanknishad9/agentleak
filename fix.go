@@ -14,6 +14,9 @@ import (
 // errSnapshot is returned by RedactFile for a file snapshot that /rewind can restore.
 var errSnapshot = errors.New("/rewind restores your files from it, so a redacted copy would overwrite the real file. Delete it if you don't need to rewind that session")
 
+// errVSCodeChat is returned by RedactFile for a VS Code chat session.
+var errVSCodeChat = errors.New("VS Code keeps open chats in memory and can write the secret back. Delete the chat in VS Code and rotate the key")
+
 // errWSL is returned by RedactFile for a file in WSL.
 var errWSL = errors.New("replacing it from Windows would change its Linux owner and permissions. Run agentleak inside WSL to redact it")
 
@@ -25,10 +28,23 @@ func reportOnly(path string) error {
 	if strings.Contains(filepath.ToSlash(path), "/file-history/") || strings.EqualFold(filepath.Base(path), "rewind_points.jsonl") {
 		return errSnapshot
 	}
+	if isVSCodeChat(path) {
+		return errVSCodeChat
+	}
 	if distro, _ := splitWSLPath(path); distro != "" {
 		return errWSL
 	}
 	return nil
+}
+
+// isVSCodeChat reports whether path is in a folder where VS Code saves chats.
+// A --path can be relative, so the folder's name may not be in path itself.
+func isVSCodeChat(path string) bool {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	dir := filepath.Base(filepath.Dir(path))
+	return strings.EqualFold(dir, "chatSessions") || strings.EqualFold(dir, "emptyWindowChatSessions")
 }
 
 // RedactFile rewrites a file with every secret replaced, and returns how
