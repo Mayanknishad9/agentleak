@@ -158,7 +158,7 @@ footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: ce
 
 <main class="wrap">
   <section class="summary" aria-labelledby="headline">
-    <h1 id="headline">Reading your agent logs…</h1>
+    <h1 id="headline" tabindex="-1">Reading your agent logs…</h1>
     <p id="lede">Looking through the history folders of every coding agent on this machine.</p>
     <ul class="notes" id="notes"></ul>
     <div class="facts" aria-label="Scan totals">
@@ -287,7 +287,7 @@ function row(l) {
   const panel = el("div", { class: "actions" });
   const redactBtn = el("button", { class: "btn danger", onclick: () => askRedact(l, panel) }, `Redact from ${plural(files, "file")}`);
   panel.append(redactBtn);
-  return el("details", { class: "row" },
+  return el("details", { class: "row", "data-fingerprint": l.fingerprint },
     el("summary", {},
       el("span", { class: "sev " + l.severity }, el("i"), l.severity),
       el("span", { class: "secret" }, el("strong", {}, l.name), el("code", {}, l.masked)),
@@ -323,14 +323,20 @@ function askRedact(l, panel) {
 }
 
 async function redact(l, go, cancel) {
+  const order = [...$("rows").querySelectorAll(".row")].map(row => row.dataset.fingerprint);
+  const index = order.indexOf(l.fingerprint);
   go.disabled = cancel.disabled = true; go.textContent = "Redacting…";
   try {
     const r = await api("/api/fix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprints: [l.fingerprint] }) });
     let msg = `Redacted ${plural(r.redacted, "copy", "copies")}.`;
     if (r.skipped.length) msg += ` Skipped ${plural(r.skipped.length, "file")} an agent wrote in the last 2 minutes. Close the agent and try again.`;
     if (r.failed.length) msg += ` Failed: ${r.failed.join("; ")}`;
+    if (!r.redacted && r.failed.length) throw new Error(msg);
     show(r.scan); toast(msg, r.failed.length > 0);
-  } catch (e) { toast(e.message, true); go.disabled = cancel.disabled = false; go.textContent = "Try again"; }
+    const remaining = new Map([...$("rows").querySelectorAll(".row")].map(row => [row.dataset.fingerprint, row]));
+    const nearest = [...order.slice(index), ...order.slice(0, index).reverse()].find(id => remaining.has(id));
+    (remaining.get(nearest)?.querySelector("summary") || $("rows").querySelector("summary") || $("headline")).focus();
+  } catch (e) { toast(e.message, true); go.disabled = cancel.disabled = false; go.textContent = "Try again"; go.focus(); }
 }
 
 $("rescan").onclick = () => load(true);
