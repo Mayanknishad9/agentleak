@@ -143,17 +143,24 @@ func leftoverError(cmd string, rest []string) string {
 }
 
 func parseSince(s string) (time.Duration, error) {
+	const (
+		maxDuration = time.Duration(1<<63 - 1)
+		day         = 24 * time.Hour
+		maxDays     = int64(maxDuration / day)
+	)
 	bad := fmt.Errorf("invalid --since %q: use a duration like 24h or 7d", s)
 	if days, ok := strings.CutSuffix(s, "d"); ok {
-		n, err := strconv.Atoi(days)
+		n, err := strconv.ParseInt(days, 10, 64)
 		if err != nil {
 			return 0, bad
 		}
-		d := time.Duration(n) * 24 * time.Hour
-		if d <= 0 {
+		if n <= 0 {
 			return 0, fmt.Errorf("--since must be positive, got %q", s)
 		}
-		return d, nil
+		if n > maxDays {
+			return 0, fmt.Errorf("--since %q is too large (maximum %dd)", s, maxDays)
+		}
+		return time.Duration(n) * day, nil
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil {

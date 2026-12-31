@@ -135,7 +135,7 @@ func discover(expand func(raw string) []string, extra []string, cutoff time.Time
 				}
 				return nil
 			}
-			if info.Size() == 0 || seen[p] || !cutoff.IsZero() && info.ModTime().Before(cutoff) {
+			if info.Size() == 0 || seen[p] || (!cutoff.IsZero() && !changedSince(p, info, cutoff)) {
 				return nil
 			}
 			seen[p] = true
@@ -165,6 +165,16 @@ func discover(expand func(raw string) []string, extra []string, cutoff time.Time
 		add("custom", p, nil)
 	}
 	return out, readErrs
+}
+
+// changedSince reports whether path or its SQLite -wal file changed on or after
+// cutoff. A database can keep an old time while recent chats sit in -wal.
+func changedSince(path string, info os.FileInfo, cutoff time.Time) bool {
+	if !info.ModTime().Before(cutoff) {
+		return true
+	}
+	wal, err := os.Stat(path + "-wal")
+	return err == nil && !wal.ModTime().Before(cutoff)
 }
 
 // Source is one path checked by Discover and whether it exists on this machine.
