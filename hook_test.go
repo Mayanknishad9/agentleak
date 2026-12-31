@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -242,5 +243,65 @@ func TestHookDeletesOldStateFiles(t *testing.T) {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("%s was deleted: %v", filepath.Base(p), err)
 		}
+	}
+}
+
+// A log the hook cannot read must be named once, without stopping the other
+// logs from being checked, and a log that does not exist yet is not an error.
+func TestHookReportsUnreadableLog(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file permissions do not stop a read on Windows")
+	}
+	dir, state := t.TempDir(), t.TempDir()
+	log := filepath.Join(dir, "session.jsonl")
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(path string) string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]string{"hook_event_name": "Stop", "transcript_path": path})
+		var out bytes.Buffer
+		if code := runHook(bytes.NewReader(in), &out, state); code != 0 {
+			t.Fatalf("exit code %d", code)
+		}
+		if out.Len() == 0 {
+			return ""
+		}
+		var msg map[string]string
+		if err := json.Unmarshal(out.Bytes(), &msg); err != nil {
+			t.Fatalf("output is not JSON: %v", err)
+		}
+		return msg["systemMessage"]
+	}
+
+	write(log, `{"text":"`+fakeGitHub+`"}`+"\n")
+	locked := filepath.Join(dir, "session", "tool-results", "locked.txt")
+	write(locked, "KEY="+fakeStripe+"\n")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(log)
+	if !strings.Contains(got, "locked.txt") || !strings.Contains(got, "not checked") {
+		t.Errorf("unreadable log: got %q, want it named and marked as not checked", got)
+	}
+	if !strings.Contains(got, Mask(fakeGitHub)) {
+		t.Errorf("the readable log was not checked: got %q", got)
+	}
+	if strings.Contains(got, dir) {
+		t.Errorf("the warning printed the full path: %q", got)
+	}
+
+	if got := run(log); got != "" {
+		t.Errorf("second turn: got %q, want no repeat of the same warning", got)
+	}
+	if got := run(filepath.Join(dir, "not-written.jsonl")); got != "" {
+		t.Errorf("missing log: got %q, want nothing", got)
 	}
 }
