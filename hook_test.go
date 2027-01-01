@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHook(t *testing.T) {
@@ -200,6 +203,46 @@ func TestHookWrapped(t *testing.T) {
 func TestHookBadInput(t *testing.T) {
 	if code := runHook(strings.NewReader("not json"), &bytes.Buffer{}, t.TempDir()); code != 1 {
 		t.Errorf("exit code %d, want 1: 2 would block Claude", code)
+	}
+}
+
+// A session's state is kept for a month, and only files agentleak made are
+// removed: without the plugin's own folder, the state folder is a cache
+// folder shared with other programs.
+func TestHookDeletesOldStateFiles(t *testing.T) {
+	dir, state := t.TempDir(), t.TempDir()
+	log := filepath.Join(dir, "session.jsonl")
+	old := filepath.Join(state, "0123456789ab.json")
+	fresh := filepath.Join(state, "ba9876543210.json")
+	other := filepath.Join(state, "settings.json")
+	oldDir := filepath.Join(state, "fedcba987654.json")
+	for _, p := range []string{old, fresh, other} {
+		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(oldDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-31 * 24 * time.Hour)
+	for _, p := range []string{old, oldDir} {
+		if err := os.Chtimes(p, past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	in, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "transcript_path": log})
+	var out bytes.Buffer
+	if code := runHook(bytes.NewReader(in), &out, state); code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("old state file was not deleted: %v", err)
+	}
+	for _, p := range []string{fresh, other, oldDir} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s was deleted: %v", filepath.Base(p), err)
+		}
 	}
 }
 

@@ -168,7 +168,7 @@ func TestScanWSLLimit(t *testing.T) {
 	wslLimit = 0
 	home := t.TempDir()
 	var out, errOut bytes.Buffer
-	if code := runScanTo(home, nil, false, false, false, &out, &errOut); code != 2 {
+	if code := runScanTo(home, nil, false, false, false, nil, &out, &errOut); code != 2 {
 		t.Errorf("scan exit = %d, want 2", code)
 	}
 	if !strings.Contains(out.String(), "The scan is incomplete") || strings.Contains(out.String(), "No secrets found") {
