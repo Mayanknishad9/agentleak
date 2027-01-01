@@ -93,15 +93,24 @@ func TestCursorWorkspaceStorageOnlyDatabase(t *testing.T) {
 }
 
 func TestAgentDatabases(t *testing.T) {
-	for _, tc := range []struct{ agent, path, setup string }{
-		{"Codex", ".codex/thread_history_1.sqlite",
+	for _, tc := range []struct {
+		agent, path string
+		wantCount   int
+		setup       string
+	}{
+		{"Codex", ".codex/thread_history_1.sqlite", 1,
 			`CREATE TABLE thread_items (item_json TEXT); INSERT INTO thread_items VALUES ('{"text":"` + fakeGitHub + `"}')`},
-		{"opencode", ".local/share/opencode/opencode.db",
+		{"opencode", ".local/share/opencode/opencode.db", 1,
 			`CREATE TABLE session_message (data TEXT); INSERT INTO session_message VALUES ('{"text":"` + fakeGitHub + `"}');
 			 CREATE TABLE credential (value TEXT); INSERT INTO credential VALUES ('` + fakeOpenAI + `')`},
-		{"opencode", ".local/share/opencode/opencode-local.db",
+		{"opencode", ".local/share/opencode/opencode-local.db", 1,
 			`CREATE TABLE part (data TEXT); INSERT INTO part VALUES ('{"text":"` + fakeGitHub + `"}')`},
-		{"Goose", ".local/share/goose/sessions/sessions.db",
+		{"Kilo Code", ".local/share/kilo/kilo.db", 3,
+			`CREATE TABLE message (data TEXT); INSERT INTO message VALUES ('{"text":"` + fakeGitHub + `"}');
+			 CREATE TABLE part (data TEXT); INSERT INTO part VALUES ('{"text":"` + fakeGitHub + `"}');
+			 CREATE TABLE session_message (data TEXT); INSERT INTO session_message VALUES ('{"text":"` + fakeGitHub + `"}');
+			 CREATE TABLE credential (value TEXT); INSERT INTO credential VALUES ('` + fakeOpenAI + `')`},
+		{"Goose", ".local/share/goose/sessions/sessions.db", 2,
 			`CREATE TABLE messages (content_json TEXT);
 			 INSERT INTO messages VALUES ('{"text":"` + fakeGitHub + `"}');
 			 CREATE TABLE thread_messages (content_json TEXT);
@@ -126,11 +135,7 @@ func TestAgentDatabases(t *testing.T) {
 				t.Fatal(err)
 			}
 			leaks, _, _ := Scan(Discover(home, nil))
-			wantCount := 1
-			if tc.agent == "Goose" {
-				wantCount = 2
-			}
-			if len(leaks) != 1 || leaks[0].RuleID != "github-token" || leaks[0].Agents[0] != tc.agent || leaks[0].Count != wantCount {
+			if len(leaks) != 1 || leaks[0].RuleID != "github-token" || leaks[0].Agents[0] != tc.agent || leaks[0].Count != tc.wantCount {
 				t.Fatalf("got %d leaks, want only the GitHub token from %s", len(leaks), tc.agent)
 			}
 			if _, err := RedactFile(path); !errors.Is(err, errDatabase) {
