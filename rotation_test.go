@@ -79,9 +79,9 @@ func TestBundledRotateURLs(t *testing.T) {
 
 func TestRotationLinksTargetRevocationPages(t *testing.T) {
 	want := map[string]string{
-		"openai-key": "https://platform.openai.com/api-keys",
+		"openai-key":   "https://platform.openai.com/api-keys",
 		"notion-token": "https://www.notion.com/help/create-integrations-with-the-notion-api",
-		"xai-key": "https://docs.grok.com/console/faq/security",
+		"xai-key":      "https://docs.grok.com/console/faq/security",
 	}
 	for _, d := range ruleDefs {
 		if expected, ok := want[d.ID]; ok {
