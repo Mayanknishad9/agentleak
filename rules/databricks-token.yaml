@@ -1,0 +1,31 @@
+id: databricks-token
+name: Databricks token
+severity: high
+description: A Databricks personal access token, which authenticates workspace-level API and CLI requests.
+keywords: ['dapi']
+token: true
+pattern: 'dapi[0-9a-f]{32}(?:-[0-9])?\b'
+examples:
+  match:
+    - text: 'DATABRICKS_TOKEN=da${}pi${rep:a1b2c3d4:4}'
+      secret: 'da${}pi${rep:a1b2c3d4:4}'
+    - text: 'Authorization: Bearer da${}pi${rep:0123456789abcdef:2}-2'
+      secret: 'da${}pi${rep:0123456789abcdef:2}-2'
+    - text: '{"output":"env\nda${}pi${rep:deadbeef:4}\nok"}'
+      secret: 'da${}pi${rep:deadbeef:4}'
+    - text: 'databricks+pyodbc://token:da${}pi${rep:12345678:4}@workspace.cloud.databricks.com'
+      secret: 'da${}pi${rep:12345678:4}'
+    - text: 'token="da${}pi${rep:abcdef01:4}-2";'
+      secret: 'da${}pi${rep:abcdef01:4}-2'
+  ignore:
+    - 'prefixda${}pi${rep:a1b2c3d4:4}'
+    - 'my_da${}pi${rep:a1b2c3d4:4}'
+    - 'DATABRICKS_TOKEN=dapi-your-databricks-token'
+    - 'DATABRICKS_TOKEN=dapi<token>'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:xxxxxxxx:4}'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:a1b2c3d4:3}a1b2c3d'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:a1b2c3d4:4}0'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:a1b2c3d4:4}extra'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:a1b2c3d4:4}_foo'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:g1b2c3d4:4}'
+    - 'DATABRICKS_TOKEN=da${}pi${rep:A1B2C3D4:4}'

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -26,6 +27,7 @@ type RuleFile struct {
 	Name        string   `yaml:"name"`
 	Severity    string   `yaml:"severity"`
 	Description string   `yaml:"description"`
+	RotateURL   string   `yaml:"rotate_url"`
 	Keywords    []string `yaml:"keywords"`
 	// Token wraps the pattern so it only matches at a word boundary or right
 	// after a JSON escape such as \n (where \b sees no boundary).
@@ -132,6 +134,8 @@ func compileRule(d RuleFile) (Rule, error) {
 		return Rule{}, fmt.Errorf("a keyword needs at least 2 characters")
 	case d.DotWithin != 0 && !d.Token:
 		return Rule{}, fmt.Errorf("dot_within needs token: true")
+	case d.RotateURL != "" && !validRotateURL(d.RotateURL):
+		return Rule{}, fmt.Errorf("rotate_url must be an absolute HTTPS URL without user info")
 	case d.Pattern == "":
 		return Rule{}, fmt.Errorf("pattern is required")
 	case len(d.Examples.Match) == 0:
@@ -152,7 +156,16 @@ func compileRule(d RuleFile) (Rule, error) {
 	if group > re.NumSubexp() {
 		return Rule{}, fmt.Errorf("secret_group %d but the pattern has only %d group(s)", d.SecretGroup, re.NumSubexp())
 	}
-	return Rule{ID: d.ID, Name: d.Name, Severity: d.Severity, Keywords: d.Keywords, Re: re, Group: group, Token: d.Token, DotWithin: d.DotWithin}, nil
+	return Rule{ID: d.ID, Name: d.Name, Severity: d.Severity, RotateURL: d.RotateURL, Keywords: d.Keywords, Re: re, Group: group, Token: d.Token, DotWithin: d.DotWithin}, nil
+}
+
+// Only bundled, reviewed rule metadata is used for these links. Never build
+// destinations from a secret, a scanned log, or the dashboard's access token.
+func validRotateURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && strings.HasPrefix(raw, "https://") &&
+		u.Hostname() != "" && u.User == nil && u.Port() == "" &&
+		!strings.ContainsAny(raw, "\\ \t\r\n")
 }
 
 func loadAdapters(fsys fs.FS, dir string) ([]Adapter, error) {

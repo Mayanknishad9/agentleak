@@ -2,6 +2,7 @@ id: stripe-key
 name: Stripe live key
 severity: critical
 description: A Stripe live secret or restricted key.
+rotate_url: https://docs.stripe.com/keys
 keywords: ['sk_live_', 'rk_live_']
 token: true
 pattern: '[sr]k_live_[A-Za-z0-9]{20,}\b'

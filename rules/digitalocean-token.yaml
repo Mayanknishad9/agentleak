@@ -2,6 +2,7 @@ id: digitalocean-token
 name: DigitalOcean token
 severity: high
 description: A DigitalOcean personal access or OAuth token.
+rotate_url: https://docs.digitalocean.com/reference/api/create-personal-access-token/
 keywords: ['dop_v1_', 'doo_v1_', 'dor_v1_']
 token: true
 pattern: 'do[opr]_v1_[a-f0-9]{64}\b'

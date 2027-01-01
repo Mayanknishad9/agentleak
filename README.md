@@ -119,12 +119,16 @@ Rotate them, then close the session and run "agentleak fix".
 |---|---|
 | `agentleak scan` | Read-only report. Exits 1 when secrets are found, so it works in scripts and scheduled jobs. |
 | `agentleak scan --json` | The report as JSON: masked values, severity, agents, files, a SHA-256 fingerprint to compare runs. |
+| `agentleak scan --since 24h` | Only checks logs changed in that time (`24h`, `7d`). The report says older logs were not checked. |
 | `agentleak scan --all-files` | Show every file path where each secret was found in the text report. |
 | `agentleak scan --baseline report.json` | Reports only the secrets that an earlier `scan --json` report doesn't list. See [Only new secrets](#only-new-secrets). |
 | `agentleak fix` | Redacts every finding in place after a confirmation. `--yes` skips the prompt; `--force` includes files written in the last 2 minutes. |
-| `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. |
+| `agentleak fix --yes --json` | Redacts and prints one JSON object: `redacted` count plus `skipped`, `failed` and `not_redacted` lists of `{path, reason}` (paths as `~/...`, lists `[]` when empty). `fix --json` without `--yes` stops with exit status 2. |
+| `agentleak serve` | Starts the dashboard on `127.0.0.1:7777` and opens it. `--addr` picks another loopback address; `--no-open` doesn't open a browser. `serve --json` stops with exit status 2. |
 | `agentleak sources` | Lists the real paths it checks, including folders moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CONTINUE_GLOBAL_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`, `GROK_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_STATE_HOME`, and marks each as `found` or `not found`. |
+| `agentleak sources --json` | The checked paths as a JSON array of `{agent, path, found}`, with paths under the home folder shown as `~/...`. |
 | `agentleak rules` | Lists the detection rules and their severity. |
+| `agentleak rules --json` | The detection rules as a JSON array of `{id, name, severity}`. |
 | `agentleak hook` | Used by the Claude Code plugin. Reads a hook event on standard input. |
 | `agentleak version` | Prints the version. |
 
@@ -158,6 +162,7 @@ agentleak scan --baseline report.json      # exit code 1 only for new secrets
 | Copilot CLI | `~/.copilot/session-state`, `history-session-state`, `logs` |
 | Copilot Chat (VS Code, Insiders) | `chatSessions` in each `workspaceStorage` folder, and `globalStorage/emptyWindowChatSessions` |
 | Gemini CLI | `~/.gemini/tmp` |
+| Qwen Code | `~/.qwen/projects`, `~/.qwen/tmp`, `~/.qwen/debug` |
 | Grok CLI | `~/.grok/sessions`, `~/.grok/logs` |
 | Goose | `~/.local/share/goose/sessions`, `~/.config/goose/history.txt`, `~/.local/state/goose/history.txt`, `~/.local/state/goose/logs`, and the chat database (`sessions.db`) |
 | Cline / Roo | `~/.cline/data/sessions`, `~/.cline/data/tasks`, and the `tasks` folders in VS Code's `globalStorage` for `saoudrizwan.claude-dev` and `rooveterinaryinc.roo-cline` |
@@ -168,11 +173,13 @@ agentleak scan --baseline report.json      # exit code 1 only for new secrets
 
 The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json`, `secrets.yaml`) are skipped: the agent needs them to run.
 
-**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, RubyGems, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Notion integration tokens, Airtable personal access tokens, Telegram and Discord bot tokens, Twilio API key SIDs (identifiers) and account auth tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP and SQL Server URLs, including forms such as `rediss://`, `postgresql+psycopg2://` and `mssql+pyodbc://`.
+**Secrets.** Each type is one file in [`rules/`](rules), with its severity and its own test examples. Today: private keys (PEM, split across real or JSON-escaped newlines), AWS access key IDs and secret access keys, GitHub classic and fine-grained tokens, GitLab tokens, Anthropic, OpenAI, xAI, Groq and Google API keys, Google OAuth client secrets, Slack tokens and webhooks, Stripe live keys, OpenRouter, Linear and Postman API keys, Shopify access tokens and app secrets, Hugging Face, npm, PyPI, RubyGems, Docker Hub, DigitalOcean and SendGrid tokens, Supabase personal access tokens and secret keys (not publishable keys), HashiCorp Vault service and batch tokens, Azure storage account keys, Databricks personal access tokens, Notion integration tokens, Airtable personal access tokens, Telegram and Discord bot tokens, Twilio API key SIDs (identifiers) and account auth tokens, kubeconfig client keys and bearer tokens, and passwords in PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP and SQL Server URLs, including forms such as `rediss://`, `postgresql+psycopg2://` and `mssql+pyodbc://`.
 
 **Line wraps.** `scan` also finds a fixed-prefix token split by one line wrap: a real LF or CRLF between two lines, or a JSON-escaped `\n` inside one line. A token that already matches is not joined to the next word. A wrapped token is redacted as one span, and a JSON line stays valid. Removing a real newline inside a token reduces the physical line count by one.
 
 **Encoded secrets.** `scan` also finds a secret inside a base64 string: text that a fixed-prefix token rule matches after decoding, such as `kubectl get secret -o yaml` output or a Basic auth header. Both the standard alphabet (`+`, `/`) and the URL-safe alphabet (`-`, `_`) work, with or without padding. Decoding stops after one level. A candidate up to 64 KiB (65536 bytes) is read; a longer one is skipped whole, so a fragment of it is never reported. The report names the decoded rule and masks its value like any other finding. `fix` replaces the whole encoded string with `[REDACTED:<rule>]`, so a JSON line stays valid. `scan`, `fix` and the Claude Code plugin all use this.
+
+**Rotation guidance.** Provider-specific rules include an optional `rotate_url`: the text report prints the provider's revocation or rotation guide, `scan --json` includes it when present, and the local dashboard links to it under **What to do**. Generic findings (private keys, database passwords and kubeconfig credentials) have no provider link. Follow your provider's instructions for the particular credential type; redacting a log does not revoke a key. See the [provider guide sources](docs/rotation-links.md).
 
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
@@ -193,7 +200,7 @@ On Windows, agentleak also checks the agents' folders in your WSL distributions,
 - `scan`, `sources`, `rules` and the dashboard's report are read-only.
 - Logs in UTF-8 and in UTF-16 (what `>` writes in Windows PowerShell 5.1) are read, with or without a byte order mark. `fix` keeps the encoding and doesn't add a mark. It leaves a log with invalid UTF-16 alone and says so.
 - `fix` writes each file through a temporary file and an atomic rename, so an interrupted run never leaves a half-written log. Unchanged files are not touched. If an agent writes to a log while it is being redacted, `fix` leaves that log alone and says so.
-- Files written in the last 2 minutes are skipped, because a running agent may still be appending. Close the agent and run again, or pass `--force`.
+- Files written in the last 2 minutes are skipped, because a running agent may still be appending. Close the agent and run again, or pass `--force`. The dashboard lists the skipped files and offers **Redact anyway**.
 - Redacted values become `[REDACTED:github-token]` and similar. JSON transcripts stay valid, so agents can still open old sessions.
 - Secrets are always masked in output: the first 6 and last 4 characters of values of 20 characters or more, and only the first 2 characters and the length of shorter ones.
 - The dashboard listens on loopback only. Every API call needs the random token in the printed URL and a loopback `Host` header, so other websites open in your browser can't read findings or trigger a redaction.
@@ -220,6 +227,10 @@ On Windows, agentleak also checks the agents' folders in your WSL distributions,
 Adding an agent or a secret type is one YAML file and no Go code; `go test` runs each rule's own examples. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/Mayanknishad9/agentleak/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 If agentleak helped you, a star on the repository helps other people find it.
+
+## Run it on a schedule
+
+Want `agentleak scan` to run by itself every day? See [docs/schedule.md](docs/schedule.md) for copy-paste examples for Linux (cron), macOS (launchd) and Windows (Task Scheduler). Each one saves a private report and shows how to notice when secrets are found. Only schedule the scan, not `fix`.
 
 ## License
 

@@ -12,10 +12,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime/debug"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -41,11 +43,11 @@ func resolveVersion(current string, info *debug.BuildInfo) string {
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
-  agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
+  agentleak scan [--json] [--since 24h] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak fix  [--yes] [--json] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
-  agentleak sources [--wsl]                    list the folders it checks and whether they exist
-  agentleak rules                              list the detection rules
+  agentleak sources [--json] [--wsl]           list the folders it checks and whether they exist
+  agentleak rules [--json]                     list the detection rules
   agentleak hook                               used by the Claude Code plugin
   agentleak version
 
@@ -82,8 +84,10 @@ func main() {
 	wsl := fl.Bool("wsl", false, "also start and scan stopped WSL distributions")
 	var extra paths
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
+	var sinceFlag *string
 	var baseline *string // nil without the flag, so --baseline "" is still an error
 	if cmd == "scan" {   // fix rewrites whole files, so it must reject the flag
+		sinceFlag = fl.String("since", "", "only scan files changed in this time, like 24h or 7d")
 		fl.Func("baseline", "leave out secrets that this scan --json report lists", func(s string) error {
 			baseline = &s
 			return nil
@@ -96,6 +100,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, msg)
 		os.Exit(2)
 	}
+	var since time.Duration
+	if sinceFlag != nil {
+		set := false
+		fl.Visit(func(f *flag.Flag) { set = set || f.Name == "since" })
+		if set {
+			var err error
+			if since, err = parseSince(*sinceFlag); err != nil {
+				fatal(err)
+			}
+		}
+	}
+
+	if msg := jsonGuard(cmd, *asJSON, *yes); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(2)
+	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -103,18 +123,15 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles, baseline))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, since, *allFiles, baseline))
 	case "fix":
-		os.Exit(runFix(home, extra, *wsl, *yes, *force))
+		os.Exit(runFix(home, extra, *wsl, *yes, *force, *asJSON))
 	case "serve":
 		os.Exit(runServe(home, extra, *wsl, *addr, !*noOpen))
 	case "sources":
-		printSources(os.Stdout, home)
-		printWSLSources(os.Stdout, *wsl)
+		runSourcesTo(os.Stdout, os.Stderr, home, *wsl, *asJSON)
 	case "rules":
-		for _, r := range ruleDefs {
-			fmt.Printf("%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
-		}
+		runRulesTo(os.Stdout, *asJSON)
 	case "version", "--version", "-v":
 		info, _ := debug.ReadBuildInfo()
 		fmt.Println("agentleak", resolveVersion(version, info))
@@ -140,8 +157,48 @@ func leftoverError(cmd string, rest []string) string {
 	return ""
 }
 
-func runScan(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string) int {
-	return runScanTo(home, extra, wsl, asJSON, allFiles, baseline, os.Stdout, os.Stderr)
+func parseSince(s string) (time.Duration, error) {
+	const (
+		maxDuration = time.Duration(1<<63 - 1)
+		day         = 24 * time.Hour
+		maxDays     = int64(maxDuration / day)
+	)
+	bad := fmt.Errorf("invalid --since %q: use a duration like 24h or 7d", s)
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseInt(days, 10, 64)
+		if err != nil {
+			return 0, bad
+		}
+		if n <= 0 {
+			return 0, fmt.Errorf("--since must be positive, got %q", s)
+		}
+		if n > maxDays {
+			return 0, fmt.Errorf("--since %q is too large (maximum %dd)", s, maxDays)
+		}
+		return time.Duration(n) * day, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, bad
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("--since must be positive, got %q", s)
+	}
+	return d, nil
+}
+
+func sinceLabel(d time.Duration) string {
+	if d%(24*time.Hour) == 0 && d != 24*time.Hour {
+		return fmt.Sprintf("%dd", d/(24*time.Hour))
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", d/time.Hour)
+	}
+	return d.String()
+}
+
+func runScan(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, baseline *string) int {
+	return runScanTo(home, extra, wsl, asJSON, since, allFiles, baseline, os.Stdout, os.Stderr)
 }
 
 // loadBaseline returns the fingerprints in a "scan --json" report. Anything but
@@ -180,7 +237,72 @@ func loadBaseline(path string) (map[string]bool, error) {
 	return known, nil
 }
 
-func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
+// jsonGuard rejects --json where a prompt or a server would break the JSON:
+// fix needs --yes so it never asks, and serve has no JSON output at all.
+func jsonGuard(cmd string, asJSON, yes bool) string {
+	if !asJSON {
+		return ""
+	}
+	switch cmd {
+	case "fix":
+		if !yes {
+			return "agentleak fix: --json needs --yes, because the confirmation question would break the JSON"
+		}
+	case "serve":
+		return "agentleak serve: --json is not supported"
+	}
+	return ""
+}
+
+func printJSON(w io.Writer, v any) {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.Encode(v)
+}
+
+type ruleJSON struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Severity string `json:"severity"`
+}
+
+func runRulesTo(w io.Writer, asJSON bool) {
+	if asJSON {
+		out := make([]ruleJSON, 0, len(ruleDefs))
+		for _, r := range ruleDefs {
+			out = append(out, ruleJSON{ID: r.ID, Name: r.Name, Severity: r.Severity})
+		}
+		printJSON(w, out)
+		return
+	}
+	for _, r := range ruleDefs {
+		fmt.Fprintf(w, "%-24s %-9s %s\n", r.ID, r.Severity, r.Name)
+	}
+}
+
+type sourceJSON struct {
+	Agent string `json:"agent"`
+	Path  string `json:"path"`
+	Found bool   `json:"found"`
+}
+
+func runSourcesTo(stdout, stderr io.Writer, home string, wsl, asJSON bool) {
+	if asJSON {
+		list := Sources(home)
+		out := make([]sourceJSON, 0, len(list))
+		for _, s := range list {
+			out = append(out, sourceJSON{Agent: s.Agent, Path: shortPath(home, s.Path), Found: s.Found})
+		}
+		printJSON(stdout, out)
+		// Standard output holds only JSON, so WSL notes go to standard error.
+		printWSLSources(stderr, wsl)
+		return
+	}
+	printSources(stdout, home)
+	printWSLSources(stdout, wsl)
+}
+
+func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
 	start := time.Now()
 	var known map[string]bool
 	if baseline != nil {
@@ -190,7 +312,7 @@ func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, baseline
 			return 2
 		}
 	}
-	r := scanAll(home, extra, wsl)
+	r := scanAllSince(home, extra, wsl, since)
 	if baseline != nil {
 		r.leaveOut(known)
 	}
@@ -262,6 +384,9 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allF
 	for _, l := range leaks {
 		fmt.Fprintf(w, "  %-8s  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Severity, l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
+		if l.RotateURL != "" {
+			fmt.Fprintf(w, "  %-8s  %-28s Revoke or rotate: %s\n", "", "", l.RotateURL)
+		}
 		// By default, show the first file and the first in each WSL distribution.
 		shown := map[string]bool{}
 		hidden := 0
@@ -297,22 +422,63 @@ What to do:
 	}
 }
 
-func runFix(home string, extra []string, wsl, yes, force bool) int {
-	return runFixTo(home, extra, wsl, yes, force, os.Stdin, os.Stdout, os.Stderr)
+func runFix(home string, extra []string, wsl, yes, force, asJSON bool) int {
+	return runFixTo(home, extra, wsl, yes, force, asJSON, os.Stdin, os.Stdout, os.Stderr)
 }
 
-func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
+// fixFileIssue is one file fix could not redact, with the reason. It never
+// holds a secret value.
+type fixFileIssue struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// fixResult is the `fix --yes --json` document. The lists are always
+// present, [] when empty, and sorted by path.
+type fixResult struct {
+	Redacted    int            `json:"redacted"`
+	Skipped     []fixFileIssue `json:"skipped"`
+	Failed      []fixFileIssue `json:"failed"`
+	NotRedacted []fixFileIssue `json:"not_redacted"`
+}
+
+func newFixResult() *fixResult {
+	return &fixResult{Skipped: []fixFileIssue{}, Failed: []fixFileIssue{}, NotRedacted: []fixFileIssue{}}
+}
+
+func runFixTo(home string, extra []string, wsl, yes, force, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	if msg := jsonGuard("fix", asJSON, yes); msg != "" {
+		fmt.Fprintln(stderr, msg)
+		return 2
+	}
+	result := newFixResult()
+	// finish emits the JSON document in JSON mode; the exit status is the
+	// same either way.
+	finish := func(code int) int {
+		if asJSON {
+			printJSON(stdout, result)
+		}
+		return code
+	}
 	r := scanAll(home, extra, wsl)
 	leaks, readErrs := r.Leaks, r.ReadErrs
 	printReadErrors(stderr, home, readErrs)
-	printNotes(stdout, r.Notes)
+	if asJSON {
+		printNotes(stderr, r.Notes)
+	} else {
+		printNotes(stdout, r.Notes)
+	}
 	if len(leaks) == 0 {
 		if len(readErrs) > 0 {
-			fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
-			return 2
+			if !asJSON {
+				fmt.Fprintf(stdout, "! Nothing to redact in the files read, but %d file(s) could not be read (see stderr).\n", len(readErrs))
+			}
+			return finish(2)
 		}
-		fmt.Fprintln(stdout, "✓ Nothing to redact.")
-		return 0
+		if !asJSON {
+			fmt.Fprintln(stdout, "✓ Nothing to redact.")
+		}
+		return finish(0)
 	}
 	targets, kept := map[string]bool{}, map[string]error{}
 	for _, l := range leaks {
@@ -324,14 +490,20 @@ func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader
 			targets[f] = true
 		}
 	}
-	for f, err := range kept {
-		fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), err)
+	for _, f := range slices.Sorted(maps.Keys(kept)) {
+		if asJSON {
+			result.NotRedacted = append(result.NotRedacted, fixFileIssue{Path: shortPath(home, f), Reason: kept[f].Error()})
+		} else {
+			fmt.Fprintf(stdout, "Not redacted: %s: %v.\n", shortPath(home, f), kept[f])
+		}
 	}
 	if len(targets) == 0 {
-		return 1
+		return finish(1)
 	}
-	fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
-	fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
+	if !asJSON {
+		fmt.Fprintf(stdout, "Every secret in %d file(s) will be replaced with [REDACTED:<type>].\n", len(targets))
+		fmt.Fprintln(stdout, "The rest of each file is kept; the change cannot be undone.")
+	}
 	if !yes {
 		fmt.Fprint(stdout, "Redact now? [y/N] ")
 		var ans string
@@ -354,36 +526,50 @@ func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader
 	total, skipped, failed := 0, 0, 0
 	for _, f := range list {
 		if !force && recentlyWritten(f, now) {
-			fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
+			if asJSON {
+				result.Skipped = append(result.Skipped, fixFileIssue{Path: shortPath(home, f), Reason: "written in the last 2 minutes"})
+			} else {
+				fmt.Fprintf(stdout, "  skipped (in use?) %s\n", shortPath(home, f))
+			}
 			skipped++
 			continue
 		}
 		n, err := RedactFile(f)
 		if err != nil {
-			fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			if asJSON {
+				// Keep paths as ~/... in reasons too, as scan --json does.
+				reason := strings.ReplaceAll(err.Error(), f, shortPath(home, f))
+				reason = strings.ReplaceAll(reason, home, "~")
+				result.Failed = append(result.Failed, fixFileIssue{Path: shortPath(home, f), Reason: reason})
+			} else {
+				fmt.Fprintf(stderr, "  failed %s: %v\n", shortPath(home, f), err)
+			}
 			failed++
 			continue
 		}
 		total += n
 	}
-	fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
-	if skipped > 0 {
-		fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+	result.Redacted = total
+	if !asJSON {
+		fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
+		if skipped > 0 {
+			fmt.Fprintf(stdout, " Skipped %d file(s) written in the last 2 minutes: close the agent and run again, or use --force.", skipped)
+		}
+		if len(readErrs) > 0 {
+			fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
+		}
+		fmt.Fprintln(stdout)
 	}
-	if len(readErrs) > 0 {
-		fmt.Fprintf(stdout, " Warning: %d file(s) could not be read (see stderr).", len(readErrs))
-	}
-	fmt.Fprintln(stdout)
 	if failed > 0 {
-		return 2
+		return finish(2)
 	}
 	if skipped+len(kept) > 0 {
-		return 1 // secrets are still on disk
+		return finish(1) // secrets are still on disk
 	}
 	if len(readErrs) > 0 {
-		return 2
+		return finish(2)
 	}
-	return 0
+	return finish(0)
 }
 
 // agentsOf names the agents whose folders exist, with their file counts.

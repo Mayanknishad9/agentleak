@@ -19,6 +19,7 @@ type Leak struct {
 	RuleID      string    `json:"rule"`
 	Name        string    `json:"name"`
 	Severity    string    `json:"severity"`
+	RotateURL   string    `json:"rotate_url,omitempty"`
 	Masked      string    `json:"masked"`
 	Fingerprint string    `json:"fingerprint"` // sha256 prefix: compare runs without storing the secret
 	Agents      []string  `json:"agents"`
@@ -244,6 +245,7 @@ func groupResults(results []fileResult) (leaks []*Leak, scanned int, size int64,
 					RuleID:      f.Rule.ID,
 					Name:        f.Rule.Name,
 					Severity:    f.Rule.Severity,
+					RotateURL:   f.Rule.RotateURL,
 					Masked:      Mask(f.Value),
 					Fingerprint: key,
 				}

@@ -2,6 +2,7 @@ id: openrouter-key
 name: OpenRouter API key
 severity: high
 description: An OpenRouter API key, which spends the account's credits on any routed model.
+rotate_url: https://openrouter.ai/docs/api/api-reference/api-keys/delete-an-api-key
 keywords: ['sk-or-v1-']
 token: true
 pattern: '\bsk-or-v1-[0-9a-f]{64}\b'

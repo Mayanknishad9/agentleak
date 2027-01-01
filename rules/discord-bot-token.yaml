@@ -3,6 +3,7 @@ name: Discord bot token
 severity: high
 description: A Discord bot token, which gives full control of the bot.
 # The first part is a numeric user ID in base64, so it starts with one of these.
+rotate_url: https://support-dev.discord.com/hc/en-us/articles/6470840524311-Why-can-t-I-copy-my-bot-s-token
 keywords: ['MT', 'Mj', 'Mz', 'ND', 'NT', 'Nj', 'Nz', 'OD', 'OT']
 token: true
 # The first '.' is at most 25 characters after the keyword.

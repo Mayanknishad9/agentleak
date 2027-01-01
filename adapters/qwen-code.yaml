@@ -1,0 +1,10 @@
+id: qwen-code
+name: Qwen Code
+homepage: https://github.com/QwenLM/qwen-code
+paths:
+  - ~/.qwen/projects
+  - ~/.qwen/tmp
+  - ~/.qwen/debug
+skip:
+  - oauth_creds.json
+  - mcp-oauth-tokens.json

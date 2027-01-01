@@ -2,6 +2,7 @@ id: xai-key
 name: xAI API key
 severity: high
 description: An xAI (Grok) API key.
+rotate_url: https://docs.grok.com/console/faq/security
 keywords: ['xai-']
 token: true
 pattern: 'xai-[A-Za-z0-9]{80}\b'

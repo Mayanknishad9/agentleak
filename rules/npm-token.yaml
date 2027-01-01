@@ -2,6 +2,7 @@ id: npm-token
 name: npm token
 severity: high
 description: An npm access token, which can publish packages.
+rotate_url: https://docs.npmjs.com/revoking-access-tokens/
 keywords: ['npm_']
 token: true
 pattern: 'npm_[A-Za-z0-9]{36}\b'

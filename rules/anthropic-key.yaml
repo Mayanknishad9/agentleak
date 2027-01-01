@@ -2,6 +2,7 @@ id: anthropic-key
 name: Anthropic API key
 severity: high
 description: An Anthropic API or admin key.
+rotate_url: https://platform.claude.com/docs/en/manage-claude/api-keys
 keywords: ['sk-ant-']
 token: true
 pattern: 'sk-ant-[A-Za-z0-9_-]{32,}'

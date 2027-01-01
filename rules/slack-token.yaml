@@ -2,6 +2,7 @@ id: slack-token
 name: Slack token
 severity: high
 description: A Slack bot, user, app or refresh token.
+rotate_url: https://docs.slack.dev/reference/methods/auth.revoke/
 keywords: ['xoxb-', 'xoxp-', 'xoxa-', 'xoxr-', 'xoxs-', 'xoxe-', 'xapp-']
 token: true
 pattern: '(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}\b'

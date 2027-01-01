@@ -2,6 +2,7 @@ id: github-token
 name: GitHub token
 severity: high
 description: A classic GitHub personal access, OAuth, user-to-server, server-to-server or refresh token.
+rotate_url: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation
 keywords: ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_']
 token: true
 pattern: 'ghs_[A-Za-z0-9._-]{36,}|gh[pousr]_[A-Za-z0-9]{36,255}\b'

@@ -106,6 +106,7 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .files li { padding: 5px 0; overflow-wrap: anywhere; }
 .steps { margin: 0 0 18px; padding-left: 18px; color: var(--muted); }
 .steps li { margin-bottom: 8px; }
+.steps a { color: var(--accent); overflow-wrap: anywhere; }
 .confirm { border-radius: var(--r-md); padding: 18px; background: color-mix(in srgb, var(--crit) 8%, var(--raised)); }
 .confirm p { margin: 0 0 14px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -202,6 +203,7 @@ const $ = id => document.getElementById(id);
 const SEVS = ["critical", "high", "medium", "low"];
 const COLOR = { critical: "var(--crit)", high: "var(--high)", medium: "var(--med)", low: "var(--low)" };
 let data = null, sevFilter = new Set(), toastTimer, beforeToast;
+const skipped = new Map(); // fingerprint -> files the last redaction skipped
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -246,7 +248,7 @@ async function api(path, opts = {}) {
 }
 async function load(refresh) {
   $("rescan").disabled = true; $("status").textContent = "Scanning…";
-  try { show(await api("/api/scan" + (refresh ? "?refresh=1" : ""))); }
+  try { const d = await api("/api/scan" + (refresh ? "?refresh=1" : "")); skipped.clear(); show(d); }
   catch (e) { toast(e.message, true); $("status").textContent = "Scan failed"; }
   $("rescan").disabled = false;
 }
@@ -300,12 +302,34 @@ function render() {
   rows.replaceChildren(...(list.length ? list.map(row) : [el("div", { class: "empty muted" }, "No finding matches this filter.")]));
 }
 
+// The server validates bundled URLs; also refuse unsafe schemes before
+// creating an anchor. No secret, fingerprint or dashboard token is sent.
+function rotationLink(raw) {
+  if (typeof raw !== "string" || !raw.startsWith("https://")) return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.port ||
+        /[\\\s]/.test(raw)) return "";
+    return el("a", { href: raw, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
+      `Official revocation / rotation guide (${url.hostname})`);
+  } catch {
+    return "";
+  }
+}
+
 function row(l) {
+  const guide = rotationLink(l.rotate_url);
   const files = l.files.length;
   const panel = el("div", { class: "actions" });
-  const redactBtn = el("button", { class: "btn danger", onclick: () => askRedact(l, panel) }, `Redact from ${plural(files, "file")}`);
+  const held = (skipped.get(l.fingerprint) || []).filter(f => l.files.includes(f));
+  const redactBtn = el("button", { class: "btn danger", onclick: () => askRedact(l, panel, held.length > 0) },
+    held.length ? "Redact anyway" : `Redact from ${plural(files, "file")}`);
   panel.append(redactBtn);
-  return el("details", { class: "row", "data-fingerprint": l.fingerprint },
+  const note = held.length ? [
+    el("h3", {}, `Skipped ${plural(held.length, "file")}`),
+    el("p", { class: "muted" }, "An agent wrote here in the last 2 minutes, so the key is still in:"),
+    el("ul", { class: "files" }, ...held.map(f => el("li", {}, el("code", {}, f))))] : [];
+  const details = el("details", { class: "row", "data-fingerprint": l.fingerprint },
     el("summary", {},
       el("span", { class: "sev " + l.severity }, el("i"), l.severity),
       el("span", { class: "secret" }, el("strong", {}, l.name), el("code", {}, l.masked)),
@@ -321,35 +345,50 @@ function row(l) {
       el("div", {},
         el("h3", {}, "What to do"),
         el("ol", { class: "steps" },
-          el("li", {}, "Revoke the key with its provider and issue a new one. Redacting the log doesn't revoke it."),
+          el("li", {}, "Revoke the key with its provider and issue a new one. Redacting the log doesn't revoke it.",
+            ...(guide ? [" ", guide] : [])),
           el("li", {}, "Redact it here, so backups and synced copies of these logs stop carrying it.")),
-        panel)));
+        ...note, panel)));
+  details.open = held.length > 0;
+  return details;
 }
 
-function askRedact(l, panel) {
+function askRedact(l, panel, force) {
   const files = l.files.length;
-  const go = el("button", { class: "btn danger-fill" }, `Redact from ${plural(files, "file")}`);
+  const go = el(
+    "button",
+    { class: "btn danger-fill" },
+    force
+      ? "Redact anyway"
+      : `Redact from ${plural(files, "file")}`
+  );
   const cancel = el("button", { class: "btn" }, "Cancel");
   const box = el("div", { class: "confirm", role: "alertdialog", "aria-label": "Confirm redaction" },
     el("p", {}, `Every secret in ${files === 1 ? "this file" : "these files"} becomes [REDACTED:<type>]. The rest of the text stays. This can't be undone.`),
+    ...(force ? [el("p", {}, "A running agent may lose what it writes to these logs, so close it first.")] : []),
     el("div", { class: "actions" }, go, cancel));
   const original = [...panel.childNodes];
   panel.replaceChildren(box);
   cancel.onclick = () => panel.replaceChildren(...original);
-  go.onclick = () => redact(l, go, cancel);
+  go.onclick = () => redact(l, go, cancel, force);
   cancel.focus();
 }
 
-async function redact(l, go, cancel) {
+async function redact(l, go, cancel, force) {
   const order = [...$("rows").querySelectorAll(".row")].map(row => row.dataset.fingerprint);
   const index = order.indexOf(l.fingerprint);
   go.disabled = cancel.disabled = true; go.textContent = "Redacting…";
   try {
-    const r = await api("/api/fix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprints: [l.fingerprint] }) });
+    const r = await api("/api/fix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprints: [l.fingerprint], force }) });
+    if (r.skipped.length) {
+      skipped.set(l.fingerprint, r.skipped);
+    } else {
+      skipped.delete(l.fingerprint);
+    }
     let msg = `Redacted ${plural(r.redacted, "copy", "copies")}.`;
-    if (r.skipped.length) msg += ` Skipped ${plural(r.skipped.length, "file")} an agent wrote in the last 2 minutes. Close the agent and try again.`;
+    if (r.skipped.length) msg += ` Skipped ${plural(r.skipped.length, "file")} an agent wrote in the last 2 minutes, listed under the finding.`;
     if (r.failed.length) msg += ` Failed: ${r.failed.join("; ")}`;
-    if (!r.redacted && r.failed.length) throw new Error(msg);
+    if (!r.redacted && r.failed.length && !r.skipped.length) throw new Error(msg);
     show(r.scan); toast(msg, r.failed.length > 0);
     const remaining = new Map([...$("rows").querySelectorAll(".row")].map(row => [row.dataset.fingerprint, row]));
     const nearest = [...order.slice(index), ...order.slice(0, index).reverse()].find(id => remaining.has(id));

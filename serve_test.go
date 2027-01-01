@@ -65,14 +65,40 @@ func TestServeGuards(t *testing.T) {
 		t.Fatalf("leaks = %+v", res.Leaks)
 	}
 
+	if got := res.Leaks[0].RotateURL; !strings.HasPrefix(got, "https://docs.github.com/") {
+		t.Fatalf("dashboard API lost provider URL: %q", got)
+	}
+	page := do("GET", "/", good, "", "", "").Body.String()
+	for _, required := range []string{`rotationLink(l.rotate_url)`, `target: "_blank"`,
+		`rel: "noopener noreferrer"`, `referrerpolicy: "no-referrer"`} {
+		if !strings.Contains(page, required) {
+			t.Fatalf("dashboard missing %q", required)
+		}
+	}
+
 	// The file was just written, so it counts as in use unless forced.
 	body := `{"fingerprints":["` + res.Leaks[0].Fingerprint + `"]}`
 	w = do("POST", "/api/fix", good, s.token, "application/json", body)
-	if !strings.Contains(w.Body.String(), `"redacted":0`) || !strings.Contains(w.Body.String(), "s.jsonl") {
+	type fixResult struct {
+		Redacted int      `json:"redacted"`
+		Skipped  []string `json:"skipped"`
+	}
+	var fix fixResult
+	if err := json.Unmarshal(w.Body.Bytes(), &fix); err != nil {
+		t.Fatalf("invalid fix response: %v", err)
+	}
+	if fix.Redacted != 0 || len(fix.Skipped) != 1 || fix.Skipped[0] != res.Leaks[0].Files[0] {
 		t.Fatalf("recent file not skipped: %s", w.Body)
 	}
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), secret) {
+		t.Fatalf("skipped file was changed: %s", b)
+	}
 	w = do("POST", "/api/fix", good, s.token, "application/json", `{"force":true,"fingerprints":["`+res.Leaks[0].Fingerprint+`"]}`)
-	if !strings.Contains(w.Body.String(), `"redacted":1`) {
+	fix = fixResult{}
+	if err := json.Unmarshal(w.Body.Bytes(), &fix); err != nil {
+		t.Fatalf("invalid fix response: %v", err)
+	}
+	if fix.Redacted != 1 || len(fix.Skipped) != 0 {
 		t.Fatalf("forced fix: %s", w.Body)
 	}
 	if b, _ := os.ReadFile(log); strings.Contains(string(b), secret) || !strings.Contains(string(b), "[REDACTED:github-token]") {

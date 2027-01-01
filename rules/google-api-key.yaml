@@ -2,6 +2,7 @@ id: google-api-key
 name: Google API key
 severity: medium
 description: A Google Cloud / Firebase / Maps API key.
+rotate_url: https://docs.cloud.google.com/docs/authentication/api-keys
 keywords: ['AIza']
 token: true
 pattern: 'AIza[0-9A-Za-z_-]{34}(?:[0-9A-Za-z_]\b|-)'

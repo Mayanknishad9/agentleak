@@ -31,6 +31,7 @@ AI help is allowed. You must understand and test your change and be able to expl
    | `id` | lower-case-hyphenated, same as the file name |
    | `name` | shown in the report |
    | `severity` | `critical`, `high`, `medium` or `low` |
+   | `rotate_url` | optional official HTTPS provider page or guide for revoking or rotating this credential; omit for generic secrets, never use a URL built from scanned content, and cite the source in the PR |
    | `keywords` | fixed strings that must appear on the line; they keep scans fast. Use the key's prefix |
    | `token` | `true` for a key with a fixed prefix: it must start at a word boundary or after a JSON escape like `\n` |
    | `dot_within` | optional, with `token`: skip a keyword with no `.` in the next N characters. For short keywords that turn up in base64 |

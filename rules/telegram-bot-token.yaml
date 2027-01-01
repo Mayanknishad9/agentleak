@@ -2,6 +2,7 @@ id: telegram-bot-token
 name: Telegram bot token
 severity: medium
 description: A Telegram bot API token.
+rotate_url: https://core.telegram.org/bots/tutorial
 keywords: [':AA']
 token: true
 pattern: '(?:bot)?[0-9]{8,10}:AA[A-Za-z0-9_-]{32}(?:[A-Za-z0-9_]\b|-)'

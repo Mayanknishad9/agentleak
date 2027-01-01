@@ -2,6 +2,7 @@ id: postman-api-key
 name: Postman API key
 severity: high
 description: A Postman API key, which gives access to the Postman data its owner can reach.
+rotate_url: https://learning.postman.com/docs/administration/managing-your-team/managing-api-keys/
 keywords: ['PMAK-']
 token: true
 pattern: 'PMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}\b'
