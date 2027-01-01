@@ -631,3 +631,70 @@ func TestKeywordsInMatchesPlainSearch(t *testing.T) {
 		}
 	}
 }
+
+// TestDatabricksTokenBoundaries covers Databricks-specific multi-token,
+// punctuation, JSON-escape, and wrapped-token cases that single-match YAML
+// examples cannot express. Note: because Go RE2 lacks lookahead and token
+// rules keep zero-width trailing \b to avoid dropping adjacent tokens such as
+// T1,T2 or T1\nT2, malformed hyphen suffixes (e.g. T-20, T-foo, T-) backtrack
+// to the 36-char token prefix.
+func TestDatabricksTokenBoundaries(t *testing.T) {
+	tok1 := "da" + "pi" + rep("a1b2c3d4", 4)
+	tok2 := "da" + "pi" + rep("0123456789abcdef", 2)
+
+	lineTests := []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"trailing period", "token is " + tok1 + ".", []string{tok1}},
+		{"trailing comma", tok1 + ", next", []string{tok1}},
+		{"trailing colon", tok1 + ":ok", []string{tok1}},
+		{"trailing single quote", `'` + tok1 + `'`, []string{tok1}},
+		{"trailing closing brackets", "(" + tok1 + ") [" + tok2 + "] {" + tok1 + "-2}", []string{tok1, tok2, tok1 + "-2"}},
+		{"trailing whitespace", tok1 + " \t", []string{tok1}},
+		{"JSON escaped newline with -2", `{"output":"env\n` + tok1 + `-2\nok"}`, []string{tok1 + "-2"}},
+		{"adjacent comma separated", tok1 + "," + tok2, []string{tok1, tok2}},
+		{"adjacent semicolon separated", tok1 + ";" + tok2, []string{tok1, tok2}},
+		{"adjacent colon separated", tok1 + ":" + tok2, []string{tok1, tok2}},
+		{"adjacent space separated", tok1 + " " + tok2, []string{tok1, tok2}},
+		{"adjacent quoted", `"` + tok1 + `","` + tok2 + `"`, []string{tok1, tok2}},
+		{"adjacent with -2 suffix", tok1 + "-2," + tok2 + "-2", []string{tok1 + "-2", tok2 + "-2"}},
+		{"adjacent JSON escaped newline", `{"o":"` + tok1 + `\n` + tok2 + `"}`, []string{tok1, tok2}},
+	}
+
+	for _, tt := range lineTests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := FindLine([]byte(tt.line))
+			var got []string
+			for _, f := range fs {
+				if f.Rule.ID == "databricks-token" {
+					got = append(got, f.Value)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("FindLine(%q) = %q, want %q", tt.line, got, tt.want)
+			}
+		})
+	}
+
+	wrappedTests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"LF wrapped plain", "token=" + tok1[:20] + "\n" + tok1[20:], tok1},
+		{"LF wrapped with -2", "token=" + tok1[:20] + "\n" + tok1[20:] + "-2", tok1 + "-2"},
+		{"JSON newline wrapped with -2", `{"t":"` + tok1[:20] + `\n` + tok1[20:] + `-2"}`, tok1 + "-2"},
+		{"split keyword", "da\npi" + tok1[4:], tok1},
+	}
+
+	for _, tt := range wrappedTests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := FindWrapped([]byte(tt.input))
+			if len(fs) != 1 || fs[0].Rule.ID != "databricks-token" || fs[0].Value != tt.want {
+				t.Fatalf("FindWrapped(%q) = %+v, want databricks-token %q", tt.input, fs, tt.want)
+			}
+		})
+	}
+}

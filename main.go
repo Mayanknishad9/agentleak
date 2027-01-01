@@ -12,10 +12,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime/debug"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -41,7 +43,7 @@ func resolveVersion(current string, info *debug.BuildInfo) string {
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak scan [--json] [--since 24h] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
   agentleak fix  [--yes] [--json] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
   agentleak sources [--json] [--wsl]           list the folders it checks and whether they exist
@@ -82,8 +84,10 @@ func main() {
 	wsl := fl.Bool("wsl", false, "also start and scan stopped WSL distributions")
 	var extra paths
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
+	var sinceFlag *string
 	var baseline *string // nil without the flag, so --baseline "" is still an error
 	if cmd == "scan" {   // fix rewrites whole files, so it must reject the flag
+		sinceFlag = fl.String("since", "", "only scan files changed in this time, like 24h or 7d")
 		fl.Func("baseline", "leave out secrets that this scan --json report lists", func(s string) error {
 			baseline = &s
 			return nil
@@ -95,6 +99,17 @@ func main() {
 	if msg := leftoverError(cmd, fl.Args()); msg != "" {
 		fmt.Fprintln(os.Stderr, msg)
 		os.Exit(2)
+	}
+	var since time.Duration
+	if sinceFlag != nil {
+		set := false
+		fl.Visit(func(f *flag.Flag) { set = set || f.Name == "since" })
+		if set {
+			var err error
+			if since, err = parseSince(*sinceFlag); err != nil {
+				fatal(err)
+			}
+		}
 	}
 
 	if msg := jsonGuard(cmd, *asJSON, *yes); msg != "" {
@@ -108,9 +123,9 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *wsl, *asJSON, *allFiles, baseline))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, since, *allFiles, baseline))
 	case "fix":
-		os.Exit(runFixJSON(home, extra, *wsl, *yes, *force, *asJSON))
+		os.Exit(runFix(home, extra, *wsl, *yes, *force, *asJSON))
 	case "serve":
 		os.Exit(runServe(home, extra, *wsl, *addr, !*noOpen))
 	case "sources":
@@ -142,8 +157,48 @@ func leftoverError(cmd string, rest []string) string {
 	return ""
 }
 
-func runScan(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string) int {
-	return runScanTo(home, extra, wsl, asJSON, allFiles, baseline, os.Stdout, os.Stderr)
+func parseSince(s string) (time.Duration, error) {
+	const (
+		maxDuration = time.Duration(1<<63 - 1)
+		day         = 24 * time.Hour
+		maxDays     = int64(maxDuration / day)
+	)
+	bad := fmt.Errorf("invalid --since %q: use a duration like 24h or 7d", s)
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseInt(days, 10, 64)
+		if err != nil {
+			return 0, bad
+		}
+		if n <= 0 {
+			return 0, fmt.Errorf("--since must be positive, got %q", s)
+		}
+		if n > maxDays {
+			return 0, fmt.Errorf("--since %q is too large (maximum %dd)", s, maxDays)
+		}
+		return time.Duration(n) * day, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, bad
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("--since must be positive, got %q", s)
+	}
+	return d, nil
+}
+
+func sinceLabel(d time.Duration) string {
+	if d%(24*time.Hour) == 0 && d != 24*time.Hour {
+		return fmt.Sprintf("%dd", d/(24*time.Hour))
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", d/time.Hour)
+	}
+	return d.String()
+}
+
+func runScan(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, baseline *string) int {
+	return runScanTo(home, extra, wsl, asJSON, since, allFiles, baseline, os.Stdout, os.Stderr)
 }
 
 // loadBaseline returns the fingerprints in a "scan --json" report. Anything but
@@ -247,7 +302,7 @@ func runSourcesTo(stdout, stderr io.Writer, home string, wsl, asJSON bool) {
 	printWSLSources(stdout, wsl)
 }
 
-func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
+func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
 	start := time.Now()
 	var known map[string]bool
 	if baseline != nil {
@@ -257,7 +312,7 @@ func runScanTo(home string, extra []string, wsl, asJSON, allFiles bool, baseline
 			return 2
 		}
 	}
-	r := scanAll(home, extra, wsl)
+	r := scanAllSince(home, extra, wsl, since)
 	if baseline != nil {
 		r.leaveOut(known)
 	}
@@ -364,16 +419,8 @@ What to do:
 	}
 }
 
-func runFix(home string, extra []string, wsl, yes, force bool) int {
-	return runFixJSON(home, extra, wsl, yes, force, false)
-}
-
-func runFixJSON(home string, extra []string, wsl, yes, force, asJSON bool) int {
-	return runFixToJSON(home, extra, wsl, yes, force, asJSON, os.Stdin, os.Stdout, os.Stderr)
-}
-
-func runFixTo(home string, extra []string, wsl, yes, force bool, stdin io.Reader, stdout, stderr io.Writer) int {
-	return runFixToJSON(home, extra, wsl, yes, force, false, stdin, stdout, stderr)
+func runFix(home string, extra []string, wsl, yes, force, asJSON bool) int {
+	return runFixTo(home, extra, wsl, yes, force, asJSON, os.Stdin, os.Stdout, os.Stderr)
 }
 
 // fixFileIssue is one file fix could not redact, with the reason. It never
@@ -396,7 +443,7 @@ func newFixResult() *fixResult {
 	return &fixResult{Skipped: []fixFileIssue{}, Failed: []fixFileIssue{}, NotRedacted: []fixFileIssue{}}
 }
 
-func runFixToJSON(home string, extra []string, wsl, yes, force, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
+func runFixTo(home string, extra []string, wsl, yes, force, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	if msg := jsonGuard("fix", asJSON, yes); msg != "" {
 		fmt.Fprintln(stderr, msg)
 		return 2
@@ -440,12 +487,7 @@ func runFixToJSON(home string, extra []string, wsl, yes, force, asJSON bool, std
 			targets[f] = true
 		}
 	}
-	keptList := make([]string, 0, len(kept))
-	for f := range kept {
-		keptList = append(keptList, f)
-	}
-	sort.Strings(keptList)
-	for _, f := range keptList {
+	for _, f := range slices.Sorted(maps.Keys(kept)) {
 		if asJSON {
 			result.NotRedacted = append(result.NotRedacted, fixFileIssue{Path: shortPath(home, f), Reason: kept[f].Error()})
 		} else {

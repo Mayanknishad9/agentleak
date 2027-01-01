@@ -14,7 +14,7 @@ func otherToken() string { return "gh" + "p_" + strings.Repeat("C3d4", 9) }
 // scanLogs runs a scan of dir. baseline is nil for a scan without the flag.
 func scanLogs(dir string, asJSON bool, baseline *string, more ...string) (code int, out, errOut string) {
 	var o, e bytes.Buffer
-	code = runScanTo(filepath.Dir(dir), append([]string{dir}, more...), false, asJSON, false, baseline, &o, &e)
+	code = runScanTo(filepath.Dir(dir), append([]string{dir}, more...), false, asJSON, 0, false, baseline, &o, &e)
 	return code, o.String(), e.String()
 }
 

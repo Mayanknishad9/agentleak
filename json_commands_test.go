@@ -76,7 +76,7 @@ func TestFixJSONRedacts(t *testing.T) {
 	home := t.TempDir()
 	p := writeLog(t, filepath.Join(home, "log.txt"), "TOKEN="+fakeToken()+"\n")
 	var out, errOut bytes.Buffer
-	code := runFixToJSON(home, []string{p}, false, true, true, true, strings.NewReader(""), &out, &errOut)
+	code := runFixTo(home, []string{p}, false, true, true, true, strings.NewReader(""), &out, &errOut)
 	if code != 0 {
 		t.Fatalf("fix exit = %d, want 0 (stderr=%q, stdout=%q)", code, errOut.String(), out.String())
 	}
@@ -103,7 +103,7 @@ func TestFixJSONNothingToRedact(t *testing.T) {
 	home := t.TempDir()
 	p := writeLog(t, filepath.Join(home, "log.txt"), "nothing here\n")
 	var out, errOut bytes.Buffer
-	code := runFixToJSON(home, []string{p}, false, true, true, true, strings.NewReader(""), &out, &errOut)
+	code := runFixTo(home, []string{p}, false, true, true, true, strings.NewReader(""), &out, &errOut)
 	if code != 0 {
 		t.Fatalf("fix exit = %d, want 0 (stderr=%q)", code, errOut.String())
 	}
@@ -124,7 +124,7 @@ func TestFixJSONSkippedRecentlyWritten(t *testing.T) {
 	p := writeLog(t, filepath.Join(home, "log.txt"), "TOKEN="+fakeToken()+"\n")
 	var out, errOut bytes.Buffer
 	// --yes --json without --force: the file was just written, so it is skipped.
-	code := runFixToJSON(home, []string{p}, false, true, false, true, strings.NewReader(""), &out, &errOut)
+	code := runFixTo(home, []string{p}, false, true, false, true, strings.NewReader(""), &out, &errOut)
 	if code != 1 {
 		t.Fatalf("fix exit = %d, want 1 (secrets left) (stderr=%q)", code, errOut.String())
 	}
@@ -146,7 +146,7 @@ func TestFixJSONNotRedacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code := runFixToJSON(home, []string{p}, false, true, true, true, strings.NewReader(""), &out, &errOut)
+	code := runFixTo(home, []string{p}, false, true, true, true, strings.NewReader(""), &out, &errOut)
 	if code != 1 {
 		t.Fatalf("fix exit = %d, want 1 (secrets left) (stderr=%q)", code, errOut.String())
 	}
@@ -177,7 +177,7 @@ func TestJSONGuards(t *testing.T) {
 	home := t.TempDir()
 	p := writeLog(t, filepath.Join(home, "log.txt"), "TOKEN="+fakeToken()+"\n")
 	var out, errOut bytes.Buffer
-	code := runFixToJSON(home, []string{p}, false, false, true, true, strings.NewReader("y\n"), &out, &errOut)
+	code := runFixTo(home, []string{p}, false, false, true, true, strings.NewReader("y\n"), &out, &errOut)
 	if code != 2 {
 		t.Fatalf("fix exit = %d, want 2", code)
 	}

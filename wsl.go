@@ -186,12 +186,22 @@ type Report struct {
 // scanAll scans the home folder, extra and the WSL distributions. Stopped
 // distributions are only scanned with withStopped, because that starts them.
 func scanAll(home string, extra []string, withStopped bool) *Report {
+	return scanAllSince(home, extra, withStopped, 0)
+}
+
+// scanAllSince is scanAll with an optional minimum age filter.
+func scanAllSince(home string, extra []string, withStopped bool, since time.Duration) *Report {
 	r := &Report{}
-	r.Files, r.ReadErrs = DiscoverWithErrors(home, extra)
+	var cutoff time.Time
+	if since > 0 {
+		cutoff = time.Now().Add(-since)
+		r.Notes = append(r.Notes, fmt.Sprintf("Only logs changed in the last %s were checked; older logs were not checked.", sinceLabel(since)))
+	}
+	r.Files, r.ReadErrs = DiscoverWithErrorsSince(home, extra, cutoff)
 	results, _ := scanFiles(context.Background(), r.Files)
 	for _, d := range listDistros() {
 		if d.Running || withStopped {
-			results = append(results, r.scanDistro(d.Name)...)
+			results = append(results, r.scanDistro(d.Name, cutoff)...)
 		} else {
 			r.Notes = append(r.Notes, fmt.Sprintf("WSL distribution %s is stopped and was not scanned. Use --wsl to start and scan it.", d.Name))
 		}
@@ -205,14 +215,14 @@ func scanAll(home string, extra []string, withStopped bool) *Report {
 // scanDistro scans one distribution for at most wslLimit. A read from a
 // hanging distribution cannot be cancelled, so it runs in a goroutine that is
 // left behind at the limit. The files read until then are kept.
-func (r *Report) scanDistro(name string) []fileResult {
+func (r *Report) scanDistro(name string, cutoff time.Time) []fileResult {
 	ctx, cancel := context.WithTimeout(context.Background(), wslLimit)
 	defer cancel()
 	limit := func(what string) {
 		r.ReadErrs = append(r.ReadErrs, ReadError{Path: wslRoot(name), Err: fmt.Errorf("reached the limit of %.0f seconds %s. Run agentleak inside WSL for a full scan", wslLimit.Seconds(), what)})
 	}
 	listed := make(chan wslFiles, 1)
-	go func() { listed <- discoverWSL(name) }()
+	go func() { listed <- discoverWSL(name, cutoff) }()
 	var found wslFiles
 	select {
 	case found = <-listed:
@@ -249,14 +259,14 @@ type wslFiles struct {
 	denied []string // homes of other users
 }
 
-func discoverWSL(name string) wslFiles {
+func discoverWSL(name string, cutoff time.Time) wslFiles {
 	homes, denied, err := wslHomes(wslRoot(name))
 	if err != nil {
 		return wslFiles{errs: []ReadError{{Path: wslRoot(name), Err: err}}}
 	}
 	out := wslFiles{denied: denied}
 	for _, home := range homes {
-		files, errs := discover(func(raw string) []string { return expandWSLPath(home, raw) }, nil)
+		files, errs := discover(func(raw string) []string { return expandWSLPath(home, raw) }, nil, cutoff)
 		out.files = append(out.files, files...)
 		out.errs = append(append(out.errs, wslLinks(home)...), errs...)
 	}

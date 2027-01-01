@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -210,7 +212,7 @@ func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
 		Scan     any      `json:"scan"`
 	}{Skipped: []string{}, Failed: []string{}}
 	now := time.Now()
-	for f := range files {
+	for _, f := range slices.Sorted(maps.Keys(files)) {
 		if !req.Force && reportOnly(f) == nil && recentlyWritten(f, now) {
 			out.Skipped = append(out.Skipped, shortPath(s.home, f))
 			continue
