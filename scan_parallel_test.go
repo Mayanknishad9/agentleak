@@ -28,6 +28,7 @@ func scanSequentialReference(files []File) ([]*Leak, int, int64) {
 					RuleID:      f.Rule.ID,
 					Name:        f.Rule.Name,
 					Severity:    f.Rule.Severity,
+					RotateURL:   f.Rule.RotateURL,
 					Masked:      Mask(f.Value),
 					Fingerprint: key,
 				}

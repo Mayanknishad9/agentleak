@@ -2,6 +2,7 @@ id: openai-key
 name: OpenAI API key
 severity: high
 description: An OpenAI project, service-account, admin or legacy API key.
+rotate_url: https://platform.openai.com/api-keys
 keywords: ['sk-proj-', 'sk-svcacct-', 'sk-admin-', 'T3BlbkFJ']
 token: true
 pattern: 'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b'

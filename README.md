@@ -179,6 +179,8 @@ The agents' own login files (`auth.json`, `.credentials.json`, `oauth_creds.json
 
 **Encoded secrets.** `scan` also finds a secret inside a base64 string: text that a fixed-prefix token rule matches after decoding, such as `kubectl get secret -o yaml` output or a Basic auth header. Both the standard alphabet (`+`, `/`) and the URL-safe alphabet (`-`, `_`) work, with or without padding. Decoding stops after one level. A candidate up to 64 KiB (65536 bytes) is read; a longer one is skipped whole, so a fragment of it is never reported. The report names the decoded rule and masks its value like any other finding. `fix` replaces the whole encoded string with `[REDACTED:<rule>]`, so a JSON line stays valid. `scan`, `fix` and the Claude Code plugin all use this.
 
+**Rotation guidance.** Provider-specific rules include an optional `rotate_url`: the text report prints the provider's revocation or rotation guide, `scan --json` includes it when present, and the local dashboard links to it under **What to do**. Generic findings (private keys, database passwords and kubeconfig credentials) have no provider link. Follow your provider's instructions for the particular credential type; redacting a log does not revoke a key. See the [provider guide sources](docs/rotation-links.md).
+
 **Accuracy.** Rules favour precision. Placeholders such as `your-key-here`, `example`, `xxxx` and `<token>` are ignored, and a key glued to other text doesn't match. On the author's 318 MB of real logs, every other string that looked like a key prefix (base64 image data containing `AKIA`, documentation placeholders, the rules' own source) was left alone.
 
 ## WSL

@@ -107,6 +107,7 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .files li { padding: 5px 0; overflow-wrap: anywhere; }
 .steps { margin: 0 0 18px; padding-left: 18px; color: var(--muted); }
 .steps li { margin-bottom: 8px; }
+.steps a { color: var(--accent); overflow-wrap: anywhere; }
 .confirm { border-radius: var(--r-md); padding: 18px; background: color-mix(in srgb, var(--crit) 8%, var(--raised)); }
 .confirm p { margin: 0 0 14px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -305,7 +306,23 @@ function render() {
   rows.replaceChildren(...(list.length ? list.map(row) : [el("div", { class: "empty muted" }, "No finding matches this filter.")]));
 }
 
+// The server validates bundled URLs; also refuse unsafe schemes before
+// creating an anchor. No secret, fingerprint or dashboard token is sent.
+function rotationLink(raw) {
+  if (typeof raw !== "string" || !raw.startsWith("https://")) return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.port ||
+        /[\\\s]/.test(raw)) return "";
+    return el("a", { href: raw, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer" },
+      `Official revocation / rotation guide (${url.hostname})`);
+  } catch {
+    return "";
+  }
+}
+
 function row(l) {
+  const guide = rotationLink(l.rotate_url);
   const agents = l.agents.join(", ");
   const copies = l.occurrences + "×";
   const lastSeen = new Date(l.last_seen).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
@@ -339,7 +356,8 @@ function row(l) {
       el("div", {},
         el("h3", {}, "What to do"),
         el("ol", { class: "steps" },
-          el("li", {}, "Revoke the key with its provider and issue a new one. Redacting the log doesn't revoke it."),
+          el("li", {}, "Revoke the key with its provider and issue a new one. Redacting the log doesn't revoke it.",
+            ...(guide ? [" ", guide] : [])),
           el("li", {}, "Redact it here, so backups and synced copies of these logs stop carrying it.")),
         ...note, panel)));
   details.open = held.length > 0;

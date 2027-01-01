@@ -2,6 +2,7 @@ id: aws-access-key
 name: AWS access key ID
 severity: critical
 description: An AWS access key ID (long-term AKIA or temporary ASIA).
+rotate_url: https://docs.aws.amazon.com/IAM/latest/UserGuide/id-credentials-access-keys-update.html
 keywords: ['AKIA', 'ASIA']
 token: true
 pattern: '(?:AKIA|ASIA)[A-Z2-7]{16}\b'

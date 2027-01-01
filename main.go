@@ -384,6 +384,9 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allF
 	for _, l := range leaks {
 		fmt.Fprintf(w, "  %-8s  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
 			l.Severity, l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
+		if l.RotateURL != "" {
+			fmt.Fprintf(w, "  %-8s  %-28s Revoke or rotate: %s\n", "", "", l.RotateURL)
+		}
 		// By default, show the first file and the first in each WSL distribution.
 		shown := map[string]bool{}
 		hidden := 0

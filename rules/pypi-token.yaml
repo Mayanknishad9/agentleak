@@ -2,6 +2,7 @@ id: pypi-token
 name: PyPI upload token
 severity: high
 description: A PyPI or TestPyPI upload token, which can publish or yank releases of a package.
+rotate_url: https://docs.pypi.org/your-account/managing-your-account/
 keywords: ['pypi-']
 token: true
 pattern: '\bpypi-[A-Za-z0-9_-]{100,}'

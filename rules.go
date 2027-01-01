@@ -13,11 +13,12 @@ import (
 // Rule detects one kind of secret. Keywords are cheap literal prefilters:
 // the regex only runs on a line that contains one of them.
 type Rule struct {
-	ID       string
-	Name     string
-	Severity string
-	Keywords []string
-	Re       *regexp.Regexp
+	ID        string
+	Name      string
+	Severity  string
+	RotateURL string // optional provider-owned rotation or revocation guide
+	Keywords  []string
+	Re        *regexp.Regexp
 	// Group is the submatch holding the secret itself; 0 means the whole match.
 	Group int
 	// Token rules match a key with a fixed prefix, so only the text around a

@@ -2,6 +2,7 @@ id: notion-token
 name: Notion integration token
 severity: high
 description: A Notion integration token, which can read and write every page and database shared with the integration.
+rotate_url: https://www.notion.com/help/create-integrations-with-the-notion-api
 keywords: ['ntn_']
 token: true
 pattern: 'ntn_[A-Za-z0-9]{40,50}\b'

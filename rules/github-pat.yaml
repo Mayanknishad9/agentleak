@@ -2,6 +2,7 @@ id: github-pat
 name: GitHub fine-grained token
 severity: high
 description: A GitHub fine-grained personal access token.
+rotate_url: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
 keywords: ['github_pat_']
 token: true
 pattern: 'github_pat_[A-Za-z0-9_]{60,255}\b'

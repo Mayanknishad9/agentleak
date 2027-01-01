@@ -2,6 +2,7 @@ id: linear-api-key
 name: Linear API key
 severity: high
 description: A Linear personal API key, which can access workspaces and issues.
+rotate_url: https://linear.app/docs/api-and-webhooks
 keywords: ['lin_api_']
 token: true
 pattern: 'lin_api_[A-Za-z0-9]{40}\b'
