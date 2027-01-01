@@ -1,0 +1,17 @@
+
+id: grafana-token
+name: Grafana token
+severity: high
+description: Grafana service account and Grafana Cloud tokens.
+keywords: ['glsa_', 'glc_']
+token: true
+pattern: 'glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_[A-Za-z0-9+/]{32,400}={0,2}'
+examples:
+  match:
+    - text: 'GRAFANA_TOKEN=gl${}sa_${rep:A1b2:8}_${rep:a1B2:2}'
+      secret: 'gl${}sa_${rep:A1b2:8}_${rep:a1B2:2}'
+    - text: 'GRAFANA_CLOUD_TOKEN=gl${}c_${rep:eyJhbGciOi:4}'
+      secret: 'gl${}c_${rep:eyJhbGciOi:4}'
+  ignore:
+    - 'notgl${}sa_${rep:A1b2:8}_${rep:a1B2:2}'
+    - 'notgl${}c_${rep:eyJhbGciOi:4}'
