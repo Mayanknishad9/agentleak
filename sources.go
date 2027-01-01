@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // File is a file to scan and the agent that wrote it.
@@ -87,11 +88,17 @@ func Discover(home string, extra []string) []File {
 // reports paths that could not be read (including missing --path entries).
 // Missing adapter folders and files deleted mid-walk are not errors.
 func DiscoverWithErrors(home string, extra []string) ([]File, []ReadError) {
-	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra)
+	return DiscoverWithErrorsSince(home, extra, time.Time{})
+}
+
+// DiscoverWithErrorsSince is DiscoverWithErrors, skipping files last changed
+// before cutoff. A zero cutoff checks every file.
+func DiscoverWithErrorsSince(home string, extra []string, cutoff time.Time) ([]File, []ReadError) {
+	return discover(func(raw string) []string { return expandPaths(home, raw) }, extra, cutoff)
 }
 
 // discover is DiscoverWithErrors with its own way to expand an adapter's path.
-func discover(expand func(raw string) []string, extra []string) ([]File, []ReadError) {
+func discover(expand func(raw string) []string, extra []string, cutoff time.Time) ([]File, []ReadError) {
 	var out []File
 	var readErrs []ReadError
 	seen := map[string]bool{} // folders may overlap or link to each other
@@ -128,7 +135,7 @@ func discover(expand func(raw string) []string, extra []string) ([]File, []ReadE
 				}
 				return nil
 			}
-			if info.Size() == 0 || seen[p] {
+			if info.Size() == 0 || seen[p] || (!cutoff.IsZero() && !changedSince(p, info, cutoff)) {
 				return nil
 			}
 			seen[p] = true
@@ -158,6 +165,16 @@ func discover(expand func(raw string) []string, extra []string) ([]File, []ReadE
 		add("custom", p, nil)
 	}
 	return out, readErrs
+}
+
+// changedSince reports whether path or its SQLite -wal file changed on or after
+// cutoff. A database can keep an old time while recent chats sit in -wal.
+func changedSince(path string, info os.FileInfo, cutoff time.Time) bool {
+	if !info.ModTime().Before(cutoff) {
+		return true
+	}
+	wal, err := os.Stat(path + "-wal")
+	return err == nil && !wal.ModTime().Before(cutoff)
 }
 
 // Source is one path checked by Discover and whether it exists on this machine.

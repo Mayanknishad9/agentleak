@@ -1,0 +1,20 @@
+id: twilio-api-key
+name: Twilio API Key SID
+severity: medium
+description: A Twilio API Key SID (SK plus 32 hexadecimal characters). The SID identifies the key, but is not the separately issued API key secret.
+keywords: ['SK']
+token: true
+pattern: 'SK[0-9a-fA-F]{32}\b'
+examples:
+  match:
+    - text: 'TWILIO_API_KEY_SID=SK${}${rep:aB3c:8}'
+      secret: 'SK${}${rep:aB3c:8}'
+    - text: '{"twilio_key":"SK${}${rep:9F0e:8}"}'
+      secret: 'SK${}${rep:9F0e:8}'
+  ignore:
+    - 'TWILIO_API_KEY_SID=SK${}${rep:aB3c:7}'
+    - 'TWILIO_API_KEY_SID=SK${}${rep:GH3i:8}'
+    - 'AS K${}${rep:aB3c:8}'
+    - 'ASK${}${rep:aB3c:8}'
+    - 'SK${}${rep:aB3c:8}0'
+    - 'TWILIO_API_KEY_SID=${TWILIO_API_KEY_SID}'

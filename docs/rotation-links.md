@@ -20,9 +20,9 @@ The optional `rotate_url` in each bundled provider-specific rule points to a pro
 | `groq-key` | [https://console.groq.com/keys](https://console.groq.com/keys) |
 | `huggingface-token` | [https://huggingface.co/docs/hub/security-tokens](https://huggingface.co/docs/hub/security-tokens) |
 | `linear-api-key` | [https://linear.app/docs/api-and-webhooks](https://linear.app/docs/api-and-webhooks) |
-| `notion-token` | [https://developers.notion.com/guides/connections-and-tokens/share-a-connection](https://developers.notion.com/guides/connections-and-tokens/share-a-connection) |
+| `notion-token` | [https://www.notion.com/help/create-integrations-with-the-notion-api](https://www.notion.com/help/create-integrations-with-the-notion-api) |
 | `npm-token` | [https://docs.npmjs.com/revoking-access-tokens/](https://docs.npmjs.com/revoking-access-tokens/) |
-| `openai-key` | [https://help.openai.com/en/articles/9132009-how-can-i-view-the-users-or-organizations-associated-with-an-api-key](https://help.openai.com/en/articles/9132009-how-can-i-view-the-users-or-organizations-associated-with-an-api-key) |
+| `openai-key` | [https://platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
 | `openrouter-key` | [https://openrouter.ai/docs/api/api-reference/api-keys/delete-an-api-key](https://openrouter.ai/docs/api/api-reference/api-keys/delete-an-api-key) |
 | `postman-api-key` | [https://learning.postman.com/docs/administration/managing-your-team/managing-api-keys/](https://learning.postman.com/docs/administration/managing-your-team/managing-api-keys/) |
 | `pypi-token` | [https://docs.pypi.org/your-account/managing-your-account/](https://docs.pypi.org/your-account/managing-your-account/) |
@@ -35,14 +35,19 @@ The optional `rotate_url` in each bundled provider-specific rule points to a pro
 | `supabase-key` | [https://supabase.com/docs/guides/getting-started/api-keys](https://supabase.com/docs/guides/getting-started/api-keys) |
 | `telegram-bot-token` | [https://core.telegram.org/bots/tutorial](https://core.telegram.org/bots/tutorial) |
 | `vault-token` | [https://developer.hashicorp.com/vault/docs/concepts/tokens](https://developer.hashicorp.com/vault/docs/concepts/tokens) |
-| `xai-key` | [https://docs.grok.com/developers/faq/security](https://docs.grok.com/developers/faq/security) |
+| `xai-key` | [https://docs.grok.com/console/faq/security](https://docs.grok.com/console/faq/security) |
 
+
+For the OpenAI API keys page, use the affected project or organization and delete the compromised key. See the [official API key management instructions](https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key).
+For Notion, use the connection token settings or token rotation API to replace the compromised credential; the [official historical changelog](https://developers.notion.com/guides/resources/historical-changelog) also documents the internal integration Refresh control.
 
 Some rules cover more than one credential type:
 - AWS temporary credentials require [session/permission revocation](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_disable-perms.html) rather than deleting an IAM user's long-term key.
 - Supabase personal access tokens have [separate management instructions](https://supabase.com/docs/guides/platform/personal-access-tokens).
 - Vault batch tokens are not individually revocable like service tokens; see the token concepts guide for their lifetime and parent-token behavior.
 - PyPI and TestPyPI accounts are separate: use the account settings for the service that issued the token.
-- GitLab and Shopify have multiple token types; follow the corresponding credential-specific documentation from the provider.
+- GitLab and Shopify have multiple token types; follow the corresponding credential-specific documentation from the provider. The GitLab links enumerate the token types and their management pages; for Shopify admin-created custom app tokens the linked guide explains replacing the token by reinstalling the app.
+- Groq provides the API keys console; its [security onboarding guide](https://console.groq.com/docs/production-readiness/security-onboarding) explains revoking the compromised key there.
+- The Discord guide documents regenerating the bot token. Automated link checks may be blocked by Discord.
 
 The `db-url-password`, `private-key`, and `kubeconfig-credential` rules intentionally have no URL: the owning service cannot be inferred safely.

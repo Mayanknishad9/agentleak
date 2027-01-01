@@ -145,7 +145,7 @@ func TestFixWorkflowJSONLBase64AfterEscape(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code := runFixTo(home, []string{dir}, false, true, true, strings.NewReader(""), &out, &errOut)
+	code := runFixTo(home, []string{dir}, false, true, true, false, strings.NewReader(""), &out, &errOut)
 	if code != 0 {
 		t.Fatalf("fix exit = %d, want 0 (out=%q err=%q)", code, out.String(), errOut.String())
 	}
@@ -182,7 +182,7 @@ func TestFixWorkflowJSONLBase64AfterEscape(t *testing.T) {
 
 	// A second fix finds nothing and changes no byte.
 	out.Reset()
-	code = runFixTo(home, []string{dir}, false, true, true, strings.NewReader(""), &out, &errOut)
+	code = runFixTo(home, []string{dir}, false, true, true, false, strings.NewReader(""), &out, &errOut)
 	if code != 0 || !strings.Contains(out.String(), "Nothing to redact.") {
 		t.Fatalf("second fix exit = %d, output %q; want 0 and Nothing to redact", code, out.String())
 	}

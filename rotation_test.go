@@ -28,9 +28,9 @@ func TestBundledRotateURLs(t *testing.T) {
 		"groq-key":                       "console.groq.com",
 		"huggingface-token":              "huggingface.co",
 		"linear-api-key":                 "linear.app",
-		"notion-token":                   "developers.notion.com",
+		"notion-token":                   "www.notion.com",
 		"npm-token":                      "docs.npmjs.com",
-		"openai-key":                     "help.openai.com",
+		"openai-key":                     "platform.openai.com",
 		"openrouter-key":                 "openrouter.ai",
 		"postman-api-key":                "learning.postman.com",
 		"pypi-token":                     "docs.pypi.org",
@@ -77,6 +77,25 @@ func TestBundledRotateURLs(t *testing.T) {
 	}
 }
 
+func TestRotationLinksTargetRevocationPages(t *testing.T) {
+	want := map[string]string{
+		"openai-key": "https://platform.openai.com/api-keys",
+		"notion-token": "https://www.notion.com/help/create-integrations-with-the-notion-api",
+		"xai-key": "https://docs.grok.com/console/faq/security",
+	}
+	for _, d := range ruleDefs {
+		if expected, ok := want[d.ID]; ok {
+			if d.RotateURL != expected {
+				t.Errorf("%s rotation URL = %q, want %q", d.ID, d.RotateURL, expected)
+			}
+			delete(want, d.ID)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing rules: %v", want)
+	}
+}
+
 func TestRejectUnsafeRotateURLs(t *testing.T) {
 	for _, raw := range []string{
 		"http://docs.github.com/", "javascript:alert(1)", "//docs.github.com/",
@@ -111,14 +130,15 @@ func TestRotateURLReportAndJSON(t *testing.T) {
 	}
 	p := writeLog(t, filepath.Join(home, "test.log"), strings.Join(lines, "\n")+"\n")
 	var out, errOut bytes.Buffer
-	if code := runScanTo(home, []string{p}, false, false, false, &out, &errOut); code != 1 {
+	if code := runScanTo(home, []string{p}, false, false, 0, false, nil, &out, &errOut); code != 1 {
 		t.Fatalf("scan exit = %d, expected findings", code)
 	}
-	if strings.Count(out.String(), "Revoke or rotate: ") != 1 || !strings.Contains(out.String(), official) {
+	if strings.Count(out.String(), "Revoke or rotate: ") != 1 ||
+		!strings.Contains(out.String(), "\n"+strings.Repeat(" ", 41)+"Revoke or rotate: "+official+"\n") {
 		t.Fatalf("report should include exactly the provider URL: %s", out.String())
 	}
 	out.Reset()
-	if code := runScanTo(home, []string{p}, false, true, false, &out, &errOut); code != 1 {
+	if code := runScanTo(home, []string{p}, false, true, 0, false, nil, &out, &errOut); code != 1 {
 		t.Fatalf("JSON scan exit = %d, expected findings", code)
 	}
 	var leaks []map[string]any
