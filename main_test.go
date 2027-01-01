@@ -39,7 +39,7 @@ func TestScanReportFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			if code := runScanTo(home, tc.files, false, false, 0, tc.allFiles, &out, &errOut); code != 1 {
+			if code := runScanTo(home, tc.files, false, false, 0, tc.allFiles, nil, &out, &errOut); code != 1 {
 				t.Fatalf("scan exit = %d, want 1 (err=%q)", code, errOut.String())
 			}
 			for _, want := range tc.want {
@@ -56,10 +56,27 @@ func TestScanReportFiles(t *testing.T) {
 	}
 
 	var jsonDefault, jsonAll, errOut bytes.Buffer
-	runScanTo(home, files, false, true, 0, false, &jsonDefault, &errOut)
-	runScanTo(home, files, false, true, 0, true, &jsonAll, &errOut)
+	runScanTo(home, files, false, true, 0, false, nil, &jsonDefault, &errOut)
+	runScanTo(home, files, false, true, 0, true, nil, &jsonAll, &errOut)
 	if jsonDefault.String() != jsonAll.String() || !strings.Contains(jsonAll.String(), "~/third.log") {
 		t.Errorf("--all-files should leave JSON output unchanged with all paths present:\n%s\n%s", &jsonDefault, &jsonAll)
+	}
+}
+
+func TestReportSeverityColumn(t *testing.T) {
+	leak := func(severity, name string) *Leak {
+		return &Leak{Severity: severity, Name: name, Masked: "abc…xyz", Agents: []string{"Codex"}, Files: []string{"a.log", "b.log"}, Count: 2}
+	}
+	out := reportText(t.TempDir(), &Report{Leaks: []*Leak{leak("critical", "Private key"), leak("medium", "API key")}})
+	pad := strings.Repeat(" ", 41)
+	for _, want := range []string{
+		"\n  critical  Private key                  abc…xyz                2× in 2 file(s)  Codex  last 0001-01-01\n",
+		"\n  medium    API key                      abc…xyz                2× in 2 file(s)  Codex  last 0001-01-01\n",
+		"\n" + pad + "a.log\n" + pad + "... and 1 more",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
 	}
 }
 

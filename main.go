@@ -5,12 +5,16 @@
 package main
 
 import (
+	"bytes"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,7 +42,7 @@ func resolveVersion(current string, info *debug.BuildInfo) string {
 const usage = `agentleak finds secrets that AI coding agents saved in their session logs.
 
 Usage:
-  agentleak scan [--json] [--since 24h] [--all-files] [--wsl] [--path DIR]...  report leaked secrets (read-only)
+  agentleak scan [--json] [--since 24h] [--all-files] [--baseline REPORT] [--wsl] [--path DIR]...  report leaked secrets (read-only)
   agentleak fix  [--yes] [--force] [--wsl] [--path DIR]...  redact them in place
   agentleak serve [--addr 127.0.0.1:7777] [--no-open] [--wsl]  local dashboard in the browser
   agentleak sources [--wsl]                    list the folders it checks and whether they exist
@@ -48,6 +52,9 @@ Usage:
 
 On Windows, running WSL distributions are scanned too. --wsl also starts and
 scans stopped ones. Files in WSL are reported but not redacted.
+
+--baseline leaves out the secrets that an earlier "agentleak scan --json" report
+lists, so only new ones are shown and count for the exit status.
 
 Exit status: 0 nothing found or all redacted, 1 secrets left on disk, 2 error.
 `
@@ -77,8 +84,13 @@ func main() {
 	var extra paths
 	fl.Var(&extra, "path", "also scan this file or folder (repeatable)")
 	var sinceFlag *string
-	if cmd == "scan" {
+	var baseline *string // nil without the flag, so --baseline "" is still an error
+	if cmd == "scan" {   // fix rewrites whole files, so it must reject the flag
 		sinceFlag = fl.String("since", "", "only scan files changed in this time, like 24h or 7d")
+		fl.Func("baseline", "leave out secrets that this scan --json report lists", func(s string) error {
+			baseline = &s
+			return nil
+		})
 	}
 	fl.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	fl.Parse(args)
@@ -105,7 +117,7 @@ func main() {
 	}
 	switch cmd {
 	case "scan":
-		os.Exit(runScan(home, extra, *wsl, *asJSON, since, *allFiles))
+		os.Exit(runScan(home, extra, *wsl, *asJSON, since, *allFiles, baseline))
 	case "fix":
 		os.Exit(runFix(home, extra, *wsl, *yes, *force))
 	case "serve":
@@ -182,13 +194,60 @@ func sinceLabel(d time.Duration) string {
 	return d.String()
 }
 
-func runScan(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool) int {
-	return runScanTo(home, extra, wsl, asJSON, since, allFiles, os.Stdout, os.Stderr)
+func runScan(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, baseline *string) int {
+	return runScanTo(home, extra, wsl, asJSON, since, allFiles, baseline, os.Stdout, os.Stderr)
 }
 
-func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, stdout, stderr io.Writer) int {
+// loadBaseline returns the fingerprints in a "scan --json" report. Anything but
+// a complete report is an error, so that a damaged one never hides a secret.
+func loadBaseline(path string) (map[string]bool, error) {
+	fh, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer fh.Close()
+	r, err := newLogReader(fh, 0) // ">" in Windows PowerShell 5.1 writes UTF-16
+	if err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	broken := func(err error) (map[string]bool, error) {
+		return nil, fmt.Errorf("%s is not a complete \"agentleak scan --json\" report: %w", path, err)
+	}
+	var leaks []Leak
+	if err := json.Unmarshal(bytes.TrimPrefix(b, []byte("\uFEFF")), &leaks); err != nil {
+		return broken(err)
+	}
+	if leaks == nil {
+		return broken(errors.New("it has no list of secrets"))
+	}
+	known := map[string]bool{}
+	for i, l := range leaks {
+		if sum, err := hex.DecodeString(l.Fingerprint); err != nil || len(sum) != 6 {
+			return broken(fmt.Errorf("entry %d has no agentleak fingerprint", i+1))
+		}
+		known[l.Fingerprint] = true
+	}
+	return known, nil
+}
+
+func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duration, allFiles bool, baseline *string, stdout, stderr io.Writer) int {
 	start := time.Now()
+	var known map[string]bool
+	if baseline != nil {
+		var err error
+		if known, err = loadBaseline(*baseline); err != nil {
+			fmt.Fprintln(stderr, "agentleak: can't use the baseline:", err)
+			return 2
+		}
+	}
 	r := scanAllSince(home, extra, wsl, since)
+	if baseline != nil {
+		r.leaveOut(known)
+	}
 	leaks, readErrs := r.Leaks, r.ReadErrs
 	printReadErrors(stderr, home, readErrs)
 	if asJSON {
@@ -216,6 +275,14 @@ func runScanTo(home string, extra []string, wsl, asJSON bool, since time.Duratio
 	return 0
 }
 
+// leaveOut drops the secrets that a baseline lists and notes how many.
+func (r *Report) leaveOut(known map[string]bool) {
+	all := len(r.Leaks)
+	r.Leaks = slices.DeleteFunc(r.Leaks, func(l *Leak) bool { return known[l.Fingerprint] })
+	r.NewOnly = true
+	r.Notes = append(r.Notes, fmt.Sprintf("%d secret(s) still on disk were left out, because the baseline lists them.", all-len(r.Leaks)))
+}
+
 func printReadErrors(w io.Writer, home string, errs []ReadError) {
 	for _, e := range errs {
 		fmt.Fprintf(w, "agentleak: could not read %s: %v\n", shortPath(home, e.Path), e.Err)
@@ -231,27 +298,31 @@ func printNotes(w io.Writer, notes []string) {
 func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allFiles bool) {
 	leaks, unread := r.Leaks, len(r.ReadErrs)
 	fmt.Fprintf(w, "Scanned %d files (%s) in %s\n%s\n\n", r.Scanned, human(r.Size), took.Round(100*time.Millisecond), agentsOf(r.Files))
+	kind, none := "", "known "
+	if r.NewOnly {
+		kind, none = "new ", "new "
+	}
 	if len(leaks) == 0 {
 		if unread > 0 {
-			fmt.Fprintf(w, "! The scan is incomplete: the files read hold no known secrets, but %d file(s) or folder(s) could not be read (see stderr).\n", unread)
+			fmt.Fprintf(w, "! The scan is incomplete: the files read hold no %ssecrets, but %d file(s) or folder(s) could not be read (see stderr).\n", none, unread)
 		} else {
-			fmt.Fprintln(w, "✓ No secrets found in agent session logs.")
+			fmt.Fprintf(w, "✓ No %ssecrets found in agent session logs.\n", kind)
 		}
 		printNotes(w, r.Notes)
 		return
 	}
-	fmt.Fprintf(w, "✗ %d secret(s) found in agent session logs\n\n", len(leaks))
+	fmt.Fprintf(w, "✗ %d %ssecret(s) found in agent session logs\n\n", len(leaks), kind)
 	inWSL := false
 	for _, l := range leaks {
-		fmt.Fprintf(w, "  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
-			l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
+		fmt.Fprintf(w, "  %-8s  %-28s %-20s %3d× in %d file(s)  %s  last %s\n",
+			l.Severity, l.Name, l.Masked, l.Count, len(l.Files), strings.Join(l.Agents, ", "), l.LastSeen.Format("2006-01-02"))
 		// By default, show the first file and the first in each WSL distribution.
 		shown := map[string]bool{}
 		hidden := 0
 		for i, f := range l.Files {
 			distro, _ := splitWSLPath(f)
 			if allFiles || i == 0 || distro != "" && !shown[distro] {
-				fmt.Fprintf(w, "  %-28s %s\n", "", shortPath(home, f))
+				fmt.Fprintf(w, "  %-8s  %-28s %s\n", "", "", shortPath(home, f))
 			} else {
 				hidden++
 			}
@@ -259,7 +330,7 @@ func printReportTo(w io.Writer, home string, r *Report, took time.Duration, allF
 			inWSL = inWSL || distro != ""
 		}
 		if hidden > 0 {
-			fmt.Fprintf(w, "  %-28s ... and %d more (--all-files lists them)\n", "", hidden)
+			fmt.Fprintf(w, "  %-8s  %-28s ... and %d more (--all-files lists them)\n", "", "", hidden)
 		}
 	}
 	if unread > 0 {

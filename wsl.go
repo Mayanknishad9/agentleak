@@ -180,6 +180,7 @@ type Report struct {
 	Size     int64
 	ReadErrs []ReadError // when there are any, the scan is incomplete
 	Notes    []string    // what was left out on purpose or belongs to another user
+	NewOnly  bool        // Leaks leaves out what the --baseline report lists
 }
 
 // scanAll scans the home folder, extra and the WSL distributions. Stopped

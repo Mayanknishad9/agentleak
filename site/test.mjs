@@ -44,6 +44,7 @@ let r = await scan([
   { path: ".claude/projects/a.jsonl", file: file(line) },
   { path: ".codex/sessions/big.jsonl", file: file(("x".repeat(99) + "\n").repeat(30_000) + line) }, // past the 1 MB read size
   { path: "utf16.txt", file: file(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(line, "utf16le")])) },
+  { path: "utf16-no-mark.txt", file: file(Buffer.from(line, "utf16le")) },
   { path: ".codex/auth.json", file: file(line) },
   { path: ".gemini/oauth_creds.json", file: file(line) },
   { path: "state.vscdb", file: file("SQLite format 3\0" + line) },
@@ -51,12 +52,12 @@ let r = await scan([
 ]);
 assert.equal(r.leaks.length, 1);
 assert.equal(r.leaks[0].rule, "github-token");
-assert.equal(r.leaks[0].occurrences, 3);
+assert.equal(r.leaks[0].occurrences, 4);
 assert.deepEqual(r.leaks[0].agents, ["Claude Code", "Codex", "Your files"]);
 assert.ok(!JSON.stringify(r).includes(token), "the report must not hold the secret");
-assert.equal(r.scanned, 3);
+assert.equal(r.scanned, 4);
 assert.equal(r.logins, 2, "an agent's own login is never read");
-assert.deepEqual(r.unread.map(u => u.path), ["/5/state.vscdb", "/6/gone.log"], "a file that was not checked must be listed");
+assert.deepEqual(r.unread.map(u => u.path), ["/6/state.vscdb", "/7/gone.log"], "a file that was not checked must be listed");
 
 r = await scan([{ path: "clean.txt", file: file("nothing here\n") }]);
 assert.deepEqual([r.leaks.length, r.scanned, r.unread.length], [0, 1, 0], "a second scan starts empty");

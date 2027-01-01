@@ -79,3 +79,30 @@ func TestServeGuards(t *testing.T) {
 		t.Fatalf("file after fix: %s", b)
 	}
 }
+
+func TestListenPortInUse(t *testing.T) {
+	ln, err := listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	addr := ln.Addr().String()
+	_, err = listen(addr)
+	if err == nil {
+		t.Fatalf("listened twice on %s", addr)
+	}
+	for _, want := range []string{addr + " is already in use", "Another agentleak serve", "agentleak serve --addr 127.0.0.1:"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message lacks %q: %s", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "--addr "+addr) {
+		t.Errorf("message suggests the taken address: %s", err)
+	}
+
+	// An address this machine doesn't have is another error and keeps its text.
+	if _, err := listen("192.0.2.1:7777"); err == nil || strings.Contains(err.Error(), "already in use") {
+		t.Errorf("foreign address: %v", err)
+	}
+}
