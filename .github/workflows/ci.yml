@@ -21,6 +21,11 @@ jobs:
         run: files=$(gofmt -l .); echo "$files"; test -z "$files"
       - run: go vet ./...
       - run: go test ./...
+      - name: Go race detector
+        if: runner.os == 'Linux'
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race ./...
       - name: browser version
         if: runner.os == 'Linux'
         run: |
