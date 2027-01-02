@@ -101,6 +101,7 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .secret strong { display: block; font-weight: 600; }
 .secret code { color: var(--muted); }
 .detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px; padding: 8px 24px 28px 124px; }
+.finding-meta { display: none; }
 .detail h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
 .files { list-style: none; margin: 0 0 12px; padding: 0; }
 .files li { padding: 5px 0; overflow-wrap: anywhere; }
@@ -136,6 +137,9 @@ footer { padding: 0 0 40px; font-size: 13px; color: var(--muted); text-align: ce
   .row > summary .secret { grid-column: 1; }
   .row > summary .chev { grid-row: 1 / span 2; grid-column: 2; }
   .detail { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 22px; gap: 14px; }
+  .finding-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 14px; }
+  .finding-meta dt { color: var(--muted); }
+  .finding-meta dd { margin: 0; overflow-wrap: anywhere; }
   .tools .search { margin-left: 0; width: 100%; }
   .tools input { flex: 1; width: auto; }
 }
@@ -342,6 +346,9 @@ function rotationLink(raw) {
 
 function row(l) {
   const guide = rotationLink(l.rotate_url);
+  const agents = l.agents.join(", ");
+  const copies = l.occurrences + "×";
+  const lastSeen = new Date(l.last_seen).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
   const files = l.files.length;
   const panel = el("div", { class: "actions" });
   const held = (skipped.get(l.fingerprint) || []).filter(f => l.files.includes(f));
@@ -356,11 +363,15 @@ function row(l) {
     el("summary", {},
       el("span", { class: "sev " + l.severity }, el("i"), l.severity),
       el("span", { class: "secret" }, el("strong", {}, l.name), el("code", {}, l.masked)),
-      el("span", { class: "where muted" }, l.agents.join(", ")),
-      el("span", { class: "seen num" }, l.occurrences + "×"),
-      el("span", { class: "last muted num" }, new Date(l.last_seen).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })),
+      el("span", { class: "where muted" }, agents),
+      el("span", { class: "seen num" }, copies),
+      el("span", { class: "last muted num" }, lastSeen),
       svg(CHEV)),
     el("div", { class: "detail" },
+      el("dl", { class: "finding-meta" },
+        el("dt", {}, "Agents"), el("dd", {}, agents),
+        el("dt", {}, "Copies"), el("dd", { class: "num" }, copies),
+        el("dt", {}, "Last seen"), el("dd", { class: "num" }, lastSeen)),
       el("div", {},
         el("h3", {}, files === 1 ? "File" : `${files} files`),
         el("ul", { class: "files" }, ...l.files.map(f => el("li", {}, el("code", {}, f)))),
