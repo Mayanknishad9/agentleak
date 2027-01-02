@@ -287,6 +287,28 @@ function show(d) {
   render();
 }
 
+function matchesSearch(l, q) {
+  return !q || [l.name, l.rule, ...l.agents, ...l.files]
+    .join(" ").toLowerCase().includes(q);
+}
+
+function clearHidingFilters(l) {
+  const q = $("q").value.toLowerCase();
+  const agent = $("agent").value;
+
+  if (!matchesSearch(l, q)) {
+    $("q").value = "";
+  }
+
+  if (agent && !l.agents.includes(agent)) {
+    $("agent").value = "";
+  }
+
+  if (sevFilter.size && !sevFilter.has(l.severity)) {
+    sevFilter.clear();
+  }
+}
+
 function render() {
   const q = $("q").value.toLowerCase(), agent = $("agent").value, rows = $("rows");
   if (!data.leaks.length) {
@@ -297,8 +319,9 @@ function render() {
   }
   $("table").querySelector(".head").hidden = false;
   const list = data.leaks.filter(l =>
-    (!sevFilter.size || sevFilter.has(l.severity)) && (!agent || l.agents.includes(agent)) &&
-    (!q || [l.name, l.rule, ...l.agents, ...l.files].join(" ").toLowerCase().includes(q)));
+    (!sevFilter.size || sevFilter.has(l.severity)) &&
+    (!agent || l.agents.includes(agent)) &&
+    matchesSearch(l, q));
   rows.replaceChildren(...(list.length ? list.map(row) : [el("div", { class: "empty muted" }, "No finding matches this filter.")]));
 }
 
@@ -382,6 +405,14 @@ async function redact(l, go, cancel, force) {
     const r = await api("/api/fix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fingerprints: [l.fingerprint], force }) });
     if (r.skipped.length) {
       skipped.set(l.fingerprint, r.skipped);
+
+      const updated = r.scan.leaks.find(
+        leak => leak.fingerprint === l.fingerprint
+      );
+
+      if (updated) {
+        clearHidingFilters(updated);
+      }
     } else {
       skipped.delete(l.fingerprint);
     }
