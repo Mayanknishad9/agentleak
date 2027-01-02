@@ -1,0 +1,19 @@
+id: vercel-token
+name: Vercel access token
+severity: high
+description: A Vercel access token, which can manage projects and deployments.
+keywords: ['vcp_']
+token: true
+pattern: 'vcp_[A-Za-z0-9]{56}\b'
+examples:
+  match:
+    - text: 'VERCEL_TOKEN=vcp${}_${rep:aB3dE9xY:7}'
+      secret: 'vcp${}_${rep:aB3dE9xY:7}'
+    - text: '"Authorization": "Bearer vcp${}_${rep:Z9y8W7x6:7}"'
+      secret: 'vcp${}_${rep:Z9y8W7x6:7}'
+  ignore:
+    - 'VERCEL_TOKEN=vcp_your-token-here'
+    - 'docs: vcp_<token>'
+    - 'VERCEL_TOKEN=vcp${}_${rep:xxxxxxxx:7}'
+    - 'VERCEL_TOKEN=vcp${}_${rep:aB3dE9xY:6}'
+    - 'xvcp${}_${rep:aB3dE9xY:7}'
