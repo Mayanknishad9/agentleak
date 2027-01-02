@@ -1,0 +1,22 @@
+id: atlassian-token
+name: Atlassian API token
+severity: high
+description: An Atlassian account API token, which gives access to Jira and Confluence as the user who created it.
+keywords: ['ATATT3']
+token: true
+# Atlassian says the length varies, so this sets only a minimum.
+pattern: 'ATATT3[A-Za-z0-9_=-]{100,}'
+examples:
+  match:
+    - text: 'ATLASSIAN_API_TOKEN=ATA${}TT3${rep:xFf_G-0a:22}=${rep:A1B2:2}'
+      secret: 'ATA${}TT3${rep:xFf_G-0a:22}=${rep:A1B2:2}'
+    # A shorter token, on a JSON-escaped line.
+    - text: '{"output":"site: acme\nATA${}TT3${rep:aB3dE:24}=${rep:0F9e:2}\nok"}'
+      secret: 'ATA${}TT3${rep:aB3dE:24}=${rep:0F9e:2}'
+  ignore:
+    - 'ATLASSIAN_API_TOKEN=ATATT3xFfGF0...'
+    - 'ATLASSIAN_API_TOKEN=ATATT3<your-api-token>'
+    # Too short to be a token.
+    - 'ATLASSIAN_API_TOKEN=ATA${}TT3${rep:aB3dE:19}'
+    # The prefix inside a longer word.
+    - 'dataATA${}TT3${rep:aB3dE:24}'
