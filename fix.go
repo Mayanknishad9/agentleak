@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -50,8 +51,9 @@ func isVSCodeChat(path string) bool {
 // RedactFile rewrites a file with every secret replaced, and returns how
 // many it replaced. It writes a temporary file next to the original and
 // renames it over the original only after a complete, flushed write, so an
-// interrupted run never leaves a half-written transcript.
-func RedactFile(path string) (int, error) {
+// interrupted run never leaves a half-written transcript. Cancelling ctx removes
+// the temporary file and returns ctx.Err(), until the rename starts.
+func RedactFile(ctx context.Context, path string) (int, error) {
 	if err := reportOnly(path); err != nil {
 		return 0, err
 	}
@@ -90,7 +92,7 @@ func RedactFile(path string) (int, error) {
 	if err != nil {
 		return fail(err)
 	}
-	n, err := redactRecords(r.Reader, out)
+	n, err := redactRecords(ctx, r.Reader, out)
 	if err != nil {
 		return fail(err)
 	}
@@ -117,6 +119,11 @@ func RedactFile(path string) (int, error) {
 		return 0, fmt.Errorf("keep owner of %s: %w", path, err)
 	}
 	os.Chtimes(tmp.Name(), time.Time{}, info.ModTime()) // agents clean up old sessions by age
+	// The last chance to stop: a replace that has started is always finished.
+	if err := ctx.Err(); err != nil {
+		os.Remove(tmp.Name())
+		return 0, err
+	}
 	if err := replaceUnchanged(tmp.Name(), path, info); err != nil {
 		os.Remove(tmp.Name())
 		return 0, fmt.Errorf("replace %s: %w", path, err)
@@ -128,7 +135,7 @@ func RedactFile(path string) (int, error) {
 // one record ahead so a token split over two adjacent records becomes one
 // replacement span. cursor is how many bytes of the pending record an earlier
 // replacement across the previous boundary already covered.
-func redactRecords(r *bufio.Reader, w io.Writer) (int, error) {
+func redactRecords(ctx context.Context, r *bufio.Reader, w io.Writer) (int, error) {
 	var (
 		pending    []byte
 		own, ord   []Finding
@@ -162,6 +169,9 @@ func redactRecords(r *bufio.Reader, w io.Writer) (int, error) {
 		return skip, nil
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		line, rerr := readRecord(r)
 		lineOwn, lineOrd := recordFindings(line)
 		if !hasPending {

@@ -354,7 +354,7 @@ func TestWorkflowChatDBBase64(t *testing.T) {
 	}
 
 	// The database is reported but never rewritten.
-	if n, err := RedactFile(path); n != 0 || !errors.Is(err, errDatabase) {
+	if n, err := RedactFile(t.Context(), path); n != 0 || !errors.Is(err, errDatabase) {
 		t.Errorf("RedactFile = %d, %v; want errDatabase", n, err)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(after, before) {

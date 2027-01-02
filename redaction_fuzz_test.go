@@ -53,7 +53,7 @@ func FuzzRedactRecords(f *testing.F) {
 
 		gotValues := scanFuzzLog(t, input)
 		var redacted strings.Builder
-		count, err := redactRecords(bufio.NewReader(strings.NewReader(input)), &redacted)
+		count, err := redactRecords(t.Context(), bufio.NewReader(strings.NewReader(input)), &redacted)
 		if err != nil {
 			t.Fatal(err)
 		}

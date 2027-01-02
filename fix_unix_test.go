@@ -32,7 +32,7 @@ func TestRedactKeepsTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantUid, wantGid := ownerOf(t, path)
-	if _, err := RedactFile(path); err != nil {
+	if _, err := RedactFile(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 	gotUid, gotGid := ownerOf(t, path)
@@ -54,7 +54,7 @@ func TestRedactLeavesTheOriginalWhenTheOwnerCannotBeKept(t *testing.T) {
 	chownFile = func(string, int, int) error { return errors.New("operation not permitted") }
 	t.Cleanup(func() { chownFile = saved })
 
-	if _, err := RedactFile(path); err == nil {
+	if _, err := RedactFile(t.Context(), path); err == nil {
 		t.Fatal("want an error when the owner cannot be kept")
 	}
 	got, err := os.ReadFile(path)

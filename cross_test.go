@@ -58,7 +58,7 @@ func TestBoundaryWrappedOverCandidateStart(t *testing.T) {
 	if got := scanFileValues(t, p); len(got) != 1 || got[0] != fakeSlack {
 		t.Fatalf("ScanFile values = %q, want the decoded Slack token", got)
 	}
-	n, err := RedactFile(p)
+	n, err := RedactFile(t.Context(), p)
 	if err != nil || n != 1 {
 		t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 	}
@@ -71,7 +71,7 @@ func TestBoundaryWrappedOverCandidateStart(t *testing.T) {
 		t.Error("the candidate or its secret is still in the file")
 	}
 	// A second run must change nothing and find nothing.
-	n, err = RedactFile(p)
+	n, err = RedactFile(t.Context(), p)
 	if err != nil || n != 0 {
 		t.Fatalf("second RedactFile = %d, %v; want 0, nil", n, err)
 	}
@@ -92,7 +92,7 @@ func TestBoundaryWrappedOverCandidateUTF16(t *testing.T) {
 			if got := scanFileValues(t, p); len(got) != 1 || got[0] != fakeSlack {
 				t.Fatalf("ScanFile values = %q, want the decoded Slack token", got)
 			}
-			n, err := RedactFile(p)
+			n, err := RedactFile(t.Context(), p)
 			if err != nil || n != 1 {
 				t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 			}
@@ -110,7 +110,7 @@ func TestBoundaryWrappedOverCandidateUTF16(t *testing.T) {
 					t.Errorf("redacted file still holds %q", bad)
 				}
 			}
-			if n, err := RedactFile(p); err != nil || n != 0 {
+			if n, err := RedactFile(t.Context(), p); err != nil || n != 0 {
 				t.Fatalf("second RedactFile = %d, %v; want 0, nil", n, err)
 			}
 			if left := scanFileValues(t, p); len(left) != 0 {
@@ -192,14 +192,14 @@ func TestTransitiveBase64OverlapCoversAll(t *testing.T) {
 	}
 
 	p := writeLog(t, filepath.Join(t.TempDir(), "log.jsonl"), jsonLine+"\n")
-	if n, err := RedactFile(p); err != nil || n != 1 {
+	if n, err := RedactFile(t.Context(), p); err != nil || n != 1 {
 		t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 	}
 	got, _ := os.ReadFile(p)
 	if string(got) != `{"d":"x=[REDACTED:github-token]"}`+"\n" {
 		t.Errorf("redacted file = %q", got)
 	}
-	if n, err := RedactFile(p); err != nil || n != 0 {
+	if n, err := RedactFile(t.Context(), p); err != nil || n != 0 {
 		t.Fatalf("second RedactFile = %d, %v; want 0, nil", n, err)
 	}
 }

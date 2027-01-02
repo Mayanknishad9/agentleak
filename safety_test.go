@@ -27,7 +27,7 @@ func writeLog(t *testing.T, path, body string) string {
 func TestPrivateKeyOverRealNewlines(t *testing.T) {
 	key := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("q8Zz", 16) + "\n-----END RSA PRIVATE KEY-----"
 	p := writeLog(t, filepath.Join(t.TempDir(), "out.txt"), "before\n"+key+"\nafter\n")
-	n, err := RedactFile(p)
+	n, err := RedactFile(t.Context(), p)
 	if err != nil || n != 1 {
 		t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 	}
@@ -43,7 +43,7 @@ func TestSnapshotIsReportedNotRedacted(t *testing.T) {
 	if len(leaks) != 1 {
 		t.Fatalf("got %d leaks, want 1", len(leaks))
 	}
-	if _, err := RedactFile(p); !errors.Is(err, errSnapshot) {
+	if _, err := RedactFile(t.Context(), p); !errors.Is(err, errSnapshot) {
 		t.Errorf("err = %v, want errSnapshot", err)
 	}
 	if code := runFix(home, nil, false, true, true, false); code != 1 {
@@ -59,7 +59,7 @@ func TestGrokRewindSnapshotIsReportedNotRedacted(t *testing.T) {
 	if len(leaks) != 1 {
 		t.Fatalf("got %d leaks, want 1", len(leaks))
 	}
-	if _, err := RedactFile(p); !errors.Is(err, errSnapshot) {
+	if _, err := RedactFile(t.Context(), p); !errors.Is(err, errSnapshot) {
 		t.Errorf("err = %v, want errSnapshot", err)
 	}
 	if code := runFix(home, nil, false, true, true, false); code != 1 {
@@ -108,7 +108,7 @@ func TestVSCodeChatIsReportedNotRedacted(t *testing.T) {
 		if !found[f] {
 			t.Errorf("no leak found in %s", f)
 		}
-		if n, err := RedactFile(f); n != 0 || !errors.Is(err, errVSCodeChat) {
+		if n, err := RedactFile(t.Context(), f); n != 0 || !errors.Is(err, errVSCodeChat) {
 			t.Errorf("RedactFile(%s) = %d, %v; want 0, errVSCodeChat", f, n, err)
 		}
 	}
@@ -122,7 +122,7 @@ func TestVSCodeChatIsReportedNotRedacted(t *testing.T) {
 	}
 
 	t.Chdir(filepath.Join(home, ".config", "Code", "User", "globalStorage", "emptyWindowChatSessions"))
-	if _, err := RedactFile("new.jsonl"); !errors.Is(err, errVSCodeChat) {
+	if _, err := RedactFile(t.Context(), "new.jsonl"); !errors.Is(err, errVSCodeChat) {
 		t.Errorf("relative path: err = %v, want errVSCodeChat", err)
 	}
 }
@@ -157,7 +157,7 @@ func TestRedactKeepsModTime(t *testing.T) {
 	if err := os.Chtimes(p, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RedactFile(p); err != nil {
+	if _, err := RedactFile(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	if info, _ := os.Stat(p); !info.ModTime().Equal(old) {
@@ -266,7 +266,7 @@ func TestRedactFileWrapped(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := writeLog(t, filepath.Join(t.TempDir(), "log.txt"), tt.body)
 			before, _ := os.Stat(p)
-			n, err := RedactFile(p)
+			n, err := RedactFile(t.Context(), p)
 			if err != nil || n != tt.wantN {
 				t.Fatalf("RedactFile = %d, %v; want %d, nil", n, err, tt.wantN)
 			}
@@ -281,7 +281,7 @@ func TestRedactFileWrapped(t *testing.T) {
 				t.Errorf("mode changed from %v to %v", before.Mode().Perm(), after.Mode().Perm())
 			}
 			// A second fix must be safe and change nothing.
-			n, err = RedactFile(p)
+			n, err = RedactFile(t.Context(), p)
 			if err != nil || n != 0 {
 				t.Fatalf("second RedactFile = %d, %v; want 0, nil", n, err)
 			}
@@ -309,7 +309,7 @@ func TestCrossBoundaryOverlapConsistent(t *testing.T) {
 	if len(vals) != 1 || vals[0] != token1 {
 		t.Fatalf("ScanFile values = %q, want only the pypi token", vals)
 	}
-	n, err := RedactFile(p)
+	n, err := RedactFile(t.Context(), p)
 	if err != nil || n != 1 {
 		t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 	}
@@ -346,7 +346,7 @@ func TestPlanRecord(t *testing.T) {
 
 func TestRedactFileEmpty(t *testing.T) {
 	p := writeLog(t, filepath.Join(t.TempDir(), "empty.log"), "")
-	if n, err := RedactFile(p); err != nil || n != 0 {
+	if n, err := RedactFile(t.Context(), p); err != nil || n != 0 {
 		t.Fatalf("RedactFile = %d, %v; want 0, nil", n, err)
 	}
 	if got, _ := os.ReadFile(p); len(got) != 0 {

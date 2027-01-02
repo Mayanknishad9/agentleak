@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,11 +15,13 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -446,6 +449,17 @@ func newFixResult() *fixResult {
 	return &fixResult{Skipped: []fixFileIssue{}, Failed: []fixFileIssue{}, NotRedacted: []fixFileIssue{}}
 }
 
+// stopContext returns a context that Ctrl+C cancels. Until its stop function is
+// called, Ctrl+C no longer ends the program by itself. Tests replace it.
+var stopContext = func() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+// stoppedMessage says how far a redaction got before Ctrl+C.
+func stoppedMessage(done, total int) string {
+	return fmt.Sprintf("Stopped: finished %d of %d file(s). The others were not changed.", done, total)
+}
+
 func runFixTo(home string, extra []string, wsl, yes, force, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	if msg := jsonGuard("fix", asJSON, yes); msg != "" {
 		fmt.Fprintln(stderr, msg)
@@ -523,8 +537,16 @@ func runFixTo(home string, extra []string, wsl, yes, force, asJSON bool, stdin i
 		list = append(list, f)
 	}
 	sort.Strings(list)
-	total, skipped, failed := 0, 0, 0
-	for _, f := range list {
+	// Only from here: Ctrl+C must still end the scan and the question at once.
+	ctx, stop := stopContext()
+	defer stop()
+	total, done, skipped, failed := 0, 0, 0, 0
+	stopped := false
+	for i, f := range list {
+		if stopped = ctx.Err() != nil; stopped {
+			list = list[i:]
+			break
+		}
 		if !force && recentlyWritten(f, now) {
 			if asJSON {
 				result.Skipped = append(result.Skipped, fixFileIssue{Path: shortPath(home, f), Reason: "written in the last 2 minutes"})
@@ -534,7 +556,11 @@ func runFixTo(home string, extra []string, wsl, yes, force, asJSON bool, stdin i
 			skipped++
 			continue
 		}
-		n, err := RedactFile(f)
+		n, err := RedactFile(ctx, f)
+		if errors.Is(err, context.Canceled) {
+			stopped, list = true, list[i:]
+			break
+		}
 		if err != nil {
 			if asJSON {
 				// Keep paths as ~/... in reasons too, as scan --json does.
@@ -548,8 +574,19 @@ func runFixTo(home string, extra []string, wsl, yes, force, asJSON bool, stdin i
 			continue
 		}
 		total += n
+		done++
 	}
 	result.Redacted = total
+	if stopped {
+		for _, f := range list {
+			result.Skipped = append(result.Skipped, fixFileIssue{Path: shortPath(home, f), Reason: "stopped before it was redacted"})
+		}
+		fmt.Fprintln(stderr, stoppedMessage(done, len(targets)))
+		if failed > 0 {
+			return finish(2)
+		}
+		return finish(1) // secrets are still on disk
+	}
 	if !asJSON {
 		fmt.Fprintf(stdout, "✓ Redacted %d occurrence(s).", total)
 		if skipped > 0 {

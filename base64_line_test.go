@@ -383,7 +383,7 @@ func TestScanFileAndRedactFileInheritBase64(t *testing.T) {
 		t.Fatalf("ScanFile values = %q, want the decoded AWS key and the plain GitHub token", vals)
 	}
 
-	n, err := RedactFile(p)
+	n, err := RedactFile(t.Context(), p)
 	if err != nil || n != 2 {
 		t.Fatalf("RedactFile = %d, %v; want 2, nil", n, err)
 	}

@@ -65,7 +65,7 @@ func TestCursorDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := RedactFile(path); n != 0 || !errors.Is(err, errDatabase) {
+	if n, err := RedactFile(t.Context(), path); n != 0 || !errors.Is(err, errDatabase) {
 		t.Errorf("RedactFile = %d, %v, want errDatabase", n, err)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
@@ -133,7 +133,7 @@ func TestAgentDatabases(t *testing.T) {
 			if len(leaks) != 1 || leaks[0].RuleID != "github-token" || leaks[0].Agents[0] != tc.agent || leaks[0].Count != wantCount {
 				t.Fatalf("got %d leaks, want only the GitHub token from %s", len(leaks), tc.agent)
 			}
-			if _, err := RedactFile(path); !errors.Is(err, errDatabase) {
+			if _, err := RedactFile(t.Context(), path); !errors.Is(err, errDatabase) {
 				t.Errorf("RedactFile = %v, want errDatabase", err)
 			}
 		})

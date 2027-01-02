@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
@@ -13,6 +14,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -36,6 +38,10 @@ type server struct {
 	mu    sync.Mutex
 	last  *scanResult
 	byKey map[string]*Leak // full file paths, never sent to the browser
+
+	ctx       context.Context // cancelled by Ctrl+C
+	redacting sync.Mutex      // held while files are rewritten
+	stopped   bool            // Ctrl+C cut a redaction short; guarded by redacting
 }
 
 type scanResult struct {
@@ -64,15 +70,37 @@ func runServe(home string, extra []string, wsl bool, addr string, open bool) int
 	}
 	s := newServer(home, extra, ln.Addr().String())
 	s.wsl = wsl
+	ctx, stop := stopContext()
+	defer stop()
+	s.ctx = ctx
 	url := fmt.Sprintf("http://%s/#%s", s.host, s.token)
 	fmt.Printf("agentleak dashboard: %s\nOnly this machine can reach it. Press Ctrl+C to stop.\n", url)
 	if open {
 		openBrowser(url)
 	}
-	if err := http.Serve(ln, s.routes()); err != nil {
+	code, err := s.serve(ln)
+	if err != nil {
 		fatal(err)
 	}
-	return 0
+	return code
+}
+
+// serve answers requests until Ctrl+C and returns the exit status. It waits for
+// a running redaction to clean up, but not for a scan, which changes nothing.
+func (s *server) serve(ln net.Listener) (int, error) {
+	errc := make(chan error, 1)
+	go func() { errc <- http.Serve(ln, s.routes()) }()
+	select {
+	case err := <-errc:
+		return 0, err
+	case <-s.ctx.Done():
+	}
+	s.redacting.Lock() // never released, so no other redaction can start
+	ln.Close()
+	if s.stopped {
+		return 1, nil // secrets are still on disk
+	}
+	return 0, nil
 }
 
 // wsaeaddrinuse is the Windows error for a taken port. On Windows,
@@ -101,7 +129,7 @@ func newServer(home string, extra []string, host string) *server {
 	if _, err := rand.Read(b); err != nil {
 		fatal(err)
 	}
-	return &server{home: home, extra: extra, host: host, token: hex.EncodeToString(b)}
+	return &server{ctx: context.Background(), home: home, extra: extra, host: host, token: hex.EncodeToString(b)}
 }
 
 func (s *server) routes() http.Handler {
@@ -212,17 +240,37 @@ func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
 		Scan     any      `json:"scan"`
 	}{Skipped: []string{}, Failed: []string{}}
 	now := time.Now()
+	done := 0
+	s.redacting.Lock()
+	unlock := sync.OnceFunc(s.redacting.Unlock)
+	defer unlock() // even after a panic, or Ctrl+C would wait forever
 	for _, f := range slices.Sorted(maps.Keys(files)) {
+		if s.stopped = s.ctx.Err() != nil; s.stopped {
+			break
+		}
 		if !req.Force && reportOnly(f) == nil && recentlyWritten(f, now) {
 			out.Skipped = append(out.Skipped, shortPath(s.home, f))
 			continue
 		}
-		n, err := RedactFile(f)
+		n, err := RedactFile(s.ctx, f)
+		if s.stopped = errors.Is(err, context.Canceled); s.stopped {
+			break
+		}
 		if err != nil {
 			out.Failed = append(out.Failed, shortPath(s.home, f)+": "+err.Error())
 			continue
 		}
 		out.Redacted += n
+		done++
+	}
+	stopped := s.stopped
+	if stopped {
+		fmt.Fprintln(os.Stderr, stoppedMessage(done, len(files)))
+	}
+	unlock()
+	if stopped {
+		http.Error(w, stoppedMessage(done, len(files)), http.StatusServiceUnavailable)
+		return
 	}
 	out.Scan = s.scan()
 	writeJSON(w, http.StatusOK, out)

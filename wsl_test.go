@@ -106,7 +106,7 @@ func TestSplitWSLPath(t *testing.T) {
 		if got := shortPath(t.TempDir(), tt.path); got != tt.short {
 			t.Errorf("shortPath(%q) = %q, want %q", tt.path, got, tt.short)
 		}
-		if _, err := RedactFile(tt.path); !errors.Is(err, errWSL) {
+		if _, err := RedactFile(t.Context(), tt.path); !errors.Is(err, errWSL) {
 			t.Errorf("RedactFile(%q) = %v, want errWSL", tt.path, err)
 		}
 	}

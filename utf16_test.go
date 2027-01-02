@@ -51,7 +51,7 @@ func TestUTF16ScanAndFix(t *testing.T) {
 			if got := secretsIn(t, p); len(got) != 3 || got[0] != fakeToken() {
 				t.Fatalf("found %d secrets, want 3", len(got))
 			}
-			if n, err := RedactFile(p); n != 3 || err != nil {
+			if n, err := RedactFile(t.Context(), p); n != 3 || err != nil {
 				t.Fatalf("RedactFile = %d, %v; want 3, nil", n, err)
 			}
 			if got, _ := os.ReadFile(p); string(got) != toUTF16(order, after) {
@@ -70,7 +70,7 @@ func TestUTF16LongLine(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			long := "x" + strings.Repeat("🔑न", 200_000) + "\n"
 			p := writeLog(t, filepath.Join(t.TempDir(), "log"), toUTF16(order, mark+long+fakeToken()+"\n"))
-			if n, err := RedactFile(p); n != 1 || err != nil {
+			if n, err := RedactFile(t.Context(), p); n != 1 || err != nil {
 				t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 			}
 			if got, _ := os.ReadFile(p); string(got) != toUTF16(order, mark+long+"[REDACTED:github-token]\n") {
@@ -95,7 +95,7 @@ func TestInvalidUTF16IsScannedNotRedacted(t *testing.T) {
 				if got := secretsIn(t, p); !slices.Equal(got, []string{fakeToken()}) {
 					t.Errorf("found %d secrets, want 1", len(got))
 				}
-				if n, err := RedactFile(p); n != 0 || !errors.Is(err, errInvalidUTF16) {
+				if n, err := RedactFile(t.Context(), p); n != 0 || !errors.Is(err, errInvalidUTF16) {
 					t.Errorf("RedactFile = %d, %v, want errInvalidUTF16", n, err)
 				}
 				if got, _ := os.ReadFile(p); string(got) != body {
@@ -125,7 +125,7 @@ func TestBinaryFilesAreStillSkipped(t *testing.T) {
 			if got := secretsIn(t, p); len(got) != 0 {
 				t.Errorf("found %d secrets, want 0", len(got))
 			}
-			if n, err := RedactFile(p); n != 0 || err != nil {
+			if n, err := RedactFile(t.Context(), p); n != 0 || err != nil {
 				t.Errorf("RedactFile = %d, %v; want 0, nil", n, err)
 			}
 			if got, _ := os.ReadFile(p); string(got) != body {
@@ -160,7 +160,7 @@ func TestUTF16WrappedToken(t *testing.T) {
 				if got := secretsIn(t, p); !slices.Equal(got, []string{fakeToken()}) {
 					t.Fatalf("found %d secrets, want the wrapped token", len(got))
 				}
-				if n, err := RedactFile(p); n != 1 || err != nil {
+				if n, err := RedactFile(t.Context(), p); n != 1 || err != nil {
 					t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 				}
 				if got, _ := os.ReadFile(p); string(got) != toUTF16(order, mark+tc.want) {
@@ -282,7 +282,7 @@ func TestUTF16WithoutMark(t *testing.T) {
 				if got := secretsIn(t, p); !slices.Equal(got, []string{fakeToken()}) {
 					t.Fatalf("found %d secrets, want 1", len(got))
 				}
-				if n, err := RedactFile(p); n != 1 || err != nil {
+				if n, err := RedactFile(t.Context(), p); n != 1 || err != nil {
 					t.Fatalf("RedactFile = %d, %v; want 1, nil", n, err)
 				}
 				if got, _ := os.ReadFile(p); string(got) != toUTF16(order, tc.after) {
@@ -305,7 +305,7 @@ func TestUTF16WithoutMarkOddLength(t *testing.T) {
 			if got := secretsIn(t, p); !slices.Equal(got, []string{fakeToken()}) {
 				t.Errorf("found %d secrets, want 1", len(got))
 			}
-			if n, err := RedactFile(p); n != 0 || !errors.Is(err, errInvalidUTF16) {
+			if n, err := RedactFile(t.Context(), p); n != 0 || !errors.Is(err, errInvalidUTF16) {
 				t.Errorf("RedactFile = %d, %v, want errInvalidUTF16", n, err)
 			}
 			if got, _ := os.ReadFile(p); string(got) != body {
@@ -368,7 +368,7 @@ func TestUnsureUTF16IsSkipped(t *testing.T) {
 				if got := secretsIn(t, p); len(got) != 0 {
 					t.Errorf("found %d secrets, want 0", len(got))
 				}
-				if n, err := RedactFile(p); n != 0 || err != nil {
+				if n, err := RedactFile(t.Context(), p); n != 0 || err != nil {
 					t.Errorf("RedactFile = %d, %v; want 0, nil", n, err)
 				}
 				if got, _ := os.ReadFile(p); string(got) != body {

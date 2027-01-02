@@ -40,7 +40,7 @@ func TestDashboardListsSkippedFilesInOrder(t *testing.T) {
 	for _, name := range []string{"e", "c", "a", "d", "b"} {
 		writeLog(t, filepath.Join(home, ".claude", "projects", "p", name+".jsonl"), fakeToken())
 	}
-	s := &server{home: home}
+	s := &server{ctx: t.Context(), home: home}
 	s.scan()
 	var fingerprints []string
 	for fp := range s.byKey {

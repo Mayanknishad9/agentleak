@@ -323,7 +323,7 @@ func TestRedactFile(t *testing.T) {
 	content := `{"a":"` + fakeAnthropic + `"}` + "\n" + `{"b":"clean"}` + "\n" + `{"c":"` + fakeKey + `"}`
 	p := write(t, dir, "s.jsonl", content)
 
-	n, err := RedactFile(p)
+	n, err := RedactFile(t.Context(), p)
 	if err != nil || n != 2 {
 		t.Fatalf("RedactFile = %d, %v; want 2, nil", n, err)
 	}
@@ -346,7 +346,7 @@ func TestRedactFile(t *testing.T) {
 
 	clean := write(t, dir, "clean.jsonl", `{"ok":true}`+"\n")
 	before, _ := os.Stat(clean)
-	if n, err := RedactFile(clean); err != nil || n != 0 {
+	if n, err := RedactFile(t.Context(), clean); err != nil || n != 0 {
 		t.Fatalf("clean file: %d, %v", n, err)
 	}
 	after, _ := os.Stat(clean)
