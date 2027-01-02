@@ -8,6 +8,28 @@ import (
 	"testing"
 )
 
+func TestKiloCodeSources(t *testing.T) {
+	home := t.TempDir()
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	root := filepath.Join(data, "kilo")
+	log := writeLog(t, filepath.Join(root, "log", "opencode.log"), "stub")
+	writeLog(t, filepath.Join(root, "log", "auth.json"), "stub")
+	writeLog(t, filepath.Join(root, "log", "mcp-auth.json"), "stub")
+	writeLog(t, filepath.Join(root, "kilo.db-wal"), "stub")
+	writeLog(t, filepath.Join(root, "other.db"), "stub")
+
+	var found []string
+	for _, f := range Discover(home, nil) {
+		if f.Agent == "Kilo Code" {
+			found = append(found, f.Path)
+		}
+	}
+	if len(found) != 1 || found[0] != log {
+		t.Fatalf("Kilo Code files = %v, want only %s", found, log)
+	}
+}
+
 func TestSources(t *testing.T) {
 	home := t.TempDir()
 	present := filepath.Join(home, ".claude", "projects")

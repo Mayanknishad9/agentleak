@@ -20,6 +20,13 @@ var errDatabase = errors.New("agentleak only reads chat databases. Delete the ch
 
 var sqliteMagic = []byte("SQLite format 3\x00")
 
+// Kilo Code and opencode store chat text in the same three data columns.
+var openCodeMessages = []string{
+	`SELECT data FROM message`, // v1
+	`SELECT data FROM part`,
+	`SELECT data FROM session_message`, // v2
+}
+
 // chatDBs maps a database's file name to the queries that read its chat text.
 // The same databases can hold the agent's own logins (Cursor's cursorAuth/*,
 // opencode's credential table), which must never be reported.
@@ -34,14 +41,12 @@ var chatDBs = map[string][]string{
 		`SELECT item_json FROM thread_items`,
 		`SELECT item_json FROM thread_realtime_items`,
 	},
-	"opencode*.db": {
-		`SELECT data FROM message`, // v1
-		`SELECT data FROM part`,
-		`SELECT data FROM session_message`, // v2
+	"kilo.db": openCodeMessages,
+	"opencode*.db": append(openCodeMessages,
 		`SELECT data FROM session_part`,
 		`SELECT payload FROM session_inbox`,
 		`SELECT output FROM job`,
-	},
+	),
 	"sessions.db": { // Goose
 		`SELECT content_json FROM messages`,
 		`SELECT content_json FROM thread_messages`,

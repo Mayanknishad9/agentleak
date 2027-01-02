@@ -168,6 +168,7 @@ agentleak scan --baseline report.json      # exit code 1 only for new secrets
 | Cline / Roo | `~/.cline/data/sessions`, `~/.cline/data/tasks`, and the `tasks` folders in VS Code's `globalStorage` for `saoudrizwan.claude-dev` and `rooveterinaryinc.roo-cline` |
 | Continue | `~/.continue/sessions`, `logs`, `dev_data`, `input_history.json` |
 | opencode | `~/.local/share/opencode/storage`, and the chat database (`opencode*.db`) |
+| Kilo Code CLI | `~/.local/share/kilo/log` and the chat database (`~/.local/share/kilo/kilo.db`) |
 | Aider | `~/.aider.chat.history.md` |
 | Cursor | `~/.cursor/projects`, and the chat databases (`state.vscdb`) in Cursor's `globalStorage` and `workspaceStorage` |
 
@@ -216,7 +217,7 @@ On Windows, agentleak also checks the agents' folders in your WSL distributions,
 - Claude Code's `file-history` and Grok CLI's `rewind_points.jsonl` are scanned but not redacted: `/rewind` restores your files from them, so a redacted copy would overwrite the real file.
 - Copilot Chat sessions in VS Code are scanned but not redacted: VS Code keeps open chats in memory and can write the secret back. `fix` lists them; delete those chats in VS Code and rotate the keys. Copies of the text in VS Code's own databases and in the Copilot extension's `transcripts` are not scanned.
 - Grok CLI's search database (`sessions/session_search.sqlite`) is not scanned.
-- Chat databases (Cursor, Codex, opencode, Goose) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
+- Chat databases (Cursor, Codex, opencode, Kilo Code, Goose) are scanned but not redacted: changing them while the agent runs could damage your chats. `fix` lists them; delete those chats in the agent. Plain-text transcripts are redacted like any other log.
 - A UTF-16 file without a byte order mark is read only if its first 8 KB are clearly text. It is taken for a binary file and skipped if fewer than a tenth of the characters there are ASCII, or if one has a code that ends in `00`, such as `─` (U+2500) or `一` (U+4E00).
 - Codex's diagnostic database (`logs_*.sqlite`) is not scanned.
 - Don't publish a `--json` report. The fingerprint, length and first characters are enough to guess a short password; long random keys are safe.

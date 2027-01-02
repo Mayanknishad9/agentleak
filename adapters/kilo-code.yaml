@@ -1,0 +1,9 @@
+id: kilo-code
+name: Kilo Code
+homepage: https://github.com/Kilo-Org/kilocode
+paths:
+  - ~/.local/share/kilo/kilo.db
+  - ~/.local/share/kilo/log
+skip:
+  - auth.json
+  - mcp-auth.json
