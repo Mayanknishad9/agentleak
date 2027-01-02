@@ -1,0 +1,18 @@
+id: replicate-token
+name: Replicate API token
+severity: high
+description: A Replicate API token, which authenticates requests to run AI models.
+keywords: ['r8_']
+token: true
+pattern: 'r8_[A-Za-z0-9]{37}\b'
+examples:
+  match:
+    - text: 'REPLICATE_API_TOKEN=r8${}_${rep:a1B2:9}Z'
+      secret: 'r8${}_${rep:a1B2:9}Z'
+    - text: 'Authorization: Bearer r8${}_${rep:Xy9Z:9}0'
+      secret: 'r8${}_${rep:Xy9Z:9}0'
+  ignore:
+    - 'REPLICATE_API_TOKEN=r8${}_your_token_here'
+    - 'r8${}_${rep:a1B2:9}'
+    - 'r8${}_${rep:a1B2:9}Z0'
+    - 'prefixr8${}_${rep:a1B2:9}Z'
